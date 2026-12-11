@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { readFile } from "node:fs/promises";
+import bcrypt from "bcryptjs";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -129,5 +131,63 @@ app.post("/v1/orders/:id/status",auth,async(req:any,res)=>{
 });
 io.use((socket,next)=>{try{const token=socket.handshake.auth?.token;if(!token)return next(new Error("unauthorized"));socket.data.user=jwt.verify(token,secret) as Claims;next();}catch{return next(new Error("unauthorized"));}});
 io.on("connection",(socket)=>{const u=socket.data.user as Claims;socket.join(`user:${u.sub}`);if(u.restaurantId)socket.join(`restaurant:${u.restaurantId}`);const orderId=socket.handshake.auth?.orderId;if(typeof orderId==="string")socket.join(`order:${orderId}`);});
+
+app.post("/v1/auth/register-customer",async(req:any,res)=>{
+ const parsed=z.object({fullName:z.string().min(2).max(100),phone:z.string().regex(/^\\+?[0-9]{8,15}$/),password:z.string().min(10).max(72)}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
+ try{
+  const hash=await bcrypt.hash(parsed.data.password,12);
+  const u=await pool.query("insert into users(phone_e164,password_hash,full_name,role) values($1,$2,$3,'customer') returning id,full_name,role",[parsed.data.phone,hash,parsed.data.fullName]);
+  const token=jwt.sign({sub:u.rows[0].id,role:"customer"},secret,{expiresIn:"7d"});
+  res.status(201).json({user:u.rows[0],token,tokenType:"Bearer"});
+ }catch(e:any){res.status(409).json({error:e.code==="23505"?"account_exists":"registration_failed"});}
+});
+app.post("/v1/auth/login",async(req:any,res)=>{
+ const parsed=z.object({phone:z.string().min(8).max(20),password:z.string().min(1).max(72)}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
+ const q=await pool.query("select id,full_name,role,password_hash,active from users where phone_e164=$1",[parsed.data.phone]);
+ if(!q.rowCount||!q.rows[0].active||!q.rows[0].password_hash||!(await bcrypt.compare(parsed.data.password,q.rows[0].password_hash)))return res.status(401).json({error:"invalid_credentials"});
+ const u=q.rows[0]; const extra:any={sub:u.id,role:u.role};
+ if(u.role==="restaurant"){const r=await pool.query("select id from restaurants where owner_user_id=$1 and active=true limit 1",[u.id]);if(!r.rowCount)return res.status(403).json({error:"restaurant_not_configured"});extra.restaurantId=r.rows[0].id;}
+ const token=jwt.sign(extra,secret,{expiresIn:"7d"});
+ res.json({user:{id:u.id,fullName:u.full_name,role:u.role,restaurantId:extra.restaurantId??null},token,tokenType:"Bearer"});
+});
+app.get("/v1/restaurants",async(_req,res)=>{
+ const q=await pool.query("select id,name,description,address_text,latitude,longitude from restaurants where active=true and accepting_orders=true order by name");
+ res.json({restaurants:q.rows});
+});
+app.get("/v1/restaurants/:id/products",async(req,res)=>{
+ const q=await pool.query("select id,name,description,price_iqd,image_url from products where restaurant_id=$1 and available=true order by name",[req.params.id]);
+ res.json({products:q.rows});
+});
+app.post("/v1/restaurant/products",auth,roles("restaurant"),async(req:any,res)=>{
+ const parsed=z.object({name:z.string().min(2).max(120),description:z.string().max(500).optional(),priceIqd:z.number().int().min(0),categoryId:z.string().uuid().optional(),imageUrl:z.string().url().optional()}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
+ const r=await pool.query("select id from restaurants where owner_user_id=$1 and active=true limit 1",[req.user.sub]);
+ if(!r.rowCount)return res.status(403).json({error:"restaurant_not_configured"});
+ const d=parsed.data;const p=await pool.query("insert into products(restaurant_id,name,description,price_iqd,category_id,image_url) values($1,$2,$3,$4,$5,$6) returning *",[r.rows[0].id,d.name,d.description??null,d.priceIqd,d.categoryId??null,d.imageUrl??null]);
+ res.status(201).json({product:p.rows[0]});
+});
+app.get("/v1/restaurant/orders",auth,roles("restaurant"),async(req:any,res)=>{
+ const r=await pool.query("select id from restaurants where owner_user_id=$1 and active=true limit 1",[req.user.sub]);
+ if(!r.rowCount)return res.status(403).json({error:"restaurant_not_configured"});
+ const q=await pool.query("select o.*,a.district,a.neighborhood,a.street,a.landmark from orders o join addresses a on a.id=o.address_id where o.restaurant_id=$1 order by o.created_at desc limit 100",[r.rows[0].id]);
+ res.json({orders:q.rows});
+});
+app.get("/v1/customer/orders",auth,roles("customer"),async(req:any,res)=>{
+ const q=await pool.query("select o.*,r.name as restaurant_name from orders o join restaurants r on r.id=o.restaurant_id where o.customer_user_id=$1 order by o.created_at desc limit 100",[req.user.sub]);
+ res.json({orders:q.rows});
+});
+app.get("/v1/biker/offers",auth,roles("biker"),async(_req,res)=>{
+ const q=await pool.query("select o.id,o.total_iqd,o.delivery_fee_iqd,o.created_at,r.name as restaurant_name,r.address_text as pickup_address,a.district,a.neighborhood,a.street,a.landmark from orders o join restaurants r on r.id=o.restaurant_id join addresses a on a.id=o.address_id where o.status='finding_biker' order by o.created_at");
+ res.json({offers:q.rows});
+});
 const port=Number(process.env.PORT??3000);
-httpServer.listen(port,"0.0.0.0",()=>console.log(`ZADFOOD API listening on ${port}`));
+async function start(){
+ const sql=await readFile(new URL("../db/schema.sql",import.meta.url),"utf8");
+ await pool.query(sql);
+ console.log("ZADFOOD PostgreSQL schema is ready");
+ httpServer.listen(port,"0.0.0.0",()=>console.log(`ZADFOOD API listening on ${port}`));
+}
+start().catch((error)=>{console.error("Startup failed",error);process.exit(1);});
+
