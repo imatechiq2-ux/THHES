@@ -22,6 +22,16 @@ jobs:
       - name: Generate Android platform
         working-directory: apps/${{ matrix.app }}
         run: flutter create --platforms=android --org com.zadfood .
+      - name: Set registered Android application IDs
+        working-directory: apps/${{ matrix.app }}
+        run: |
+          case "${{ matrix.app }}" in
+            customer) APP_ID=com.zadfood.customer ;;
+            biker) APP_ID=com.zadfood.biker ;;
+            restaurant) APP_ID=com.zadfood.restaurant ;;
+          esac
+          sed -i "s/applicationId = .*/applicationId = \\\"$APP_ID\\\"/" android/app/build.gradle.kts || true
+          sed -i "s/applicationId .*/applicationId '$APP_ID'/" android/app/build.gradle || true
       - name: Resolve packages
         working-directory: apps/${{ matrix.app }}
         run: flutter pub get
