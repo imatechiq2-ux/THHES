@@ -32,6 +32,43 @@ jobs:
           esac
           sed -i "s/applicationId = .*/applicationId = \\\"$APP_ID\\\"/" android/app/build.gradle.kts || true
           sed -i "s/applicationId .*/applicationId '$APP_ID'/" android/app/build.gradle || true
+      - name: Enable Android core library desugaring
+        working-directory: apps/${{ matrix.app }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          kts = Path("android/app/build.gradle.kts")
+          groovy = Path("android/app/build.gradle")
+          if kts.exists():
+              path = kts
+              text = path.read_text()
+              if "isCoreLibraryDesugaringEnabled" not in text:
+                  text, count = re.subn(r"(compileOptions\\s*\\{)", r"\\1\\n        isCoreLibraryDesugaringEnabled = true", text, count=1)
+                  if count != 1:
+                      raise SystemExit("Could not locate compileOptions in build.gradle.kts")
+              if "desugar_jdk_libs" not in text:
+                  text, count = re.subn(r"(dependencies\\s*\\{)", r'\\1\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")', text, count=1)
+                  if count != 1:
+                      raise SystemExit("Could not locate dependencies in build.gradle.kts")
+          elif groovy.exists():
+              path = groovy
+              text = path.read_text()
+              if "coreLibraryDesugaringEnabled" not in text:
+                  text, count = re.subn(r"(compileOptions\\s*\\{)", r"\\1\\n        coreLibraryDesugaringEnabled true", text, count=1)
+                  if count != 1:
+                      raise SystemExit("Could not locate compileOptions in build.gradle")
+              if "desugar_jdk_libs" not in text:
+                  text, count = re.subn(r"(dependencies\\s*\\{)", r"\\1\\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'", text, count=1)
+                  if count != 1:
+                      raise SystemExit("Could not locate dependencies in build.gradle")
+          else:
+              raise SystemExit("Generated Android Gradle file not found")
+          path.write_text(text)
+          print(f"Enabled core library desugaring in {path}")
+          PY
       - name: Resolve packages
         working-directory: apps/${{ matrix.app }}
         run: flutter pub get
