@@ -56,7 +56,12 @@ jobs:
                       lines.insert(i + 1, '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")')
                       break
               else:
-                  raise SystemExit("Could not locate dependencies block")
+                  lines.extend([
+                      "",
+                      "dependencies {",
+                      '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")',
+                      "}",
+                  ])
           path.write_text("\n".join(lines) + "\n")
           print("Core library desugaring configured")
           PY
