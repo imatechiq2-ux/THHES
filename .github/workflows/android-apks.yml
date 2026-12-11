@@ -1,0 +1,37 @@
+name: Build ZADFOOD Android APKs
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/**'
+      - '.github/workflows/android-apks.yml'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [customer, biker, restaurant]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate Android platform
+        working-directory: apps/${{ matrix.app }}
+        run: flutter create --platforms=android --org com.zadfood .
+      - name: Resolve packages
+        working-directory: apps/${{ matrix.app }}
+        run: flutter pub get
+      - name: Build release APK
+        working-directory: apps/${{ matrix.app }}
+        run: flutter build apk --release --dart-define=API_BASE_URL=https://zadfood-api-production.up.railway.app
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: zadfood-${{ matrix.app }}-apk
+          path: apps/${{ matrix.app }}/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
