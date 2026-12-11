@@ -24,57 +24,48 @@ jobs:
         run: flutter create --platforms=android --org com.zadfood .
       - name: Set registered Android application IDs
         working-directory: apps/${{ matrix.app }}
+        shell: bash
         run: |
           case "${{ matrix.app }}" in
             customer) APP_ID=com.zadfood.customer ;;
             biker) APP_ID=com.zadfood.biker ;;
             restaurant) APP_ID=com.zadfood.restaurant ;;
           esac
-          sed -i "s/applicationId = .*/applicationId = \\\"$APP_ID\\\"/" android/app/build.gradle.kts || true
-          sed -i "s/applicationId .*/applicationId '$APP_ID'/" android/app/build.gradle || true
+          sed -i "s/^    applicationId = .*/    applicationId = \"$APP_ID\"/" android/app/build.gradle.kts
       - name: Enable Android core library desugaring
         working-directory: apps/${{ matrix.app }}
         shell: bash
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
 
-          kts = Path("android/app/build.gradle.kts")
-          groovy = Path("android/app/build.gradle")
-          if kts.exists():
-              path = kts
-              text = path.read_text()
-              if "isCoreLibraryDesugaringEnabled" not in text:
-                  text, count = re.subn(r"(compileOptions\\s*\\{)", r"\\1\\n        isCoreLibraryDesugaringEnabled = true", text, count=1)
-                  if count != 1:
-                      raise SystemExit("Could not locate compileOptions in build.gradle.kts")
-              if "desugar_jdk_libs" not in text:
-                  text, count = re.subn(r"(dependencies\\s*\\{)", r'\\1\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")', text, count=1)
-                  if count != 1:
-                      raise SystemExit("Could not locate dependencies in build.gradle.kts")
-          elif groovy.exists():
-              path = groovy
-              text = path.read_text()
-              if "coreLibraryDesugaringEnabled" not in text:
-                  text, count = re.subn(r"(compileOptions\\s*\\{)", r"\\1\\n        coreLibraryDesugaringEnabled true", text, count=1)
-                  if count != 1:
-                      raise SystemExit("Could not locate compileOptions in build.gradle")
-              if "desugar_jdk_libs" not in text:
-                  text, count = re.subn(r"(dependencies\\s*\\{)", r"\\1\\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'", text, count=1)
-                  if count != 1:
-                      raise SystemExit("Could not locate dependencies in build.gradle")
-          else:
-              raise SystemExit("Generated Android Gradle file not found")
-          path.write_text(text)
-          print(f"Enabled core library desugaring in {path}")
+          path = Path("android/app/build.gradle.kts")
+          if not path.exists():
+              raise SystemExit("Generated Android Gradle Kotlin file not found")
+          lines = path.read_text().splitlines()
+          if not any("isCoreLibraryDesugaringEnabled" in line for line in lines):
+              for i, line in enumerate(lines):
+                  if "compileOptions {" in line:
+                      lines.insert(i + 1, "        isCoreLibraryDesugaringEnabled = true")
+                      break
+              else:
+                  raise SystemExit("Could not locate compileOptions block")
+          if not any("desugar_jdk_libs" in line for line in lines):
+              for i, line in enumerate(lines):
+                  if line.strip() == "dependencies {":
+                      lines.insert(i + 1, '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")')
+                      break
+              else:
+                  raise SystemExit("Could not locate dependencies block")
+          path.write_text("\n".join(lines) + "\n")
+          print("Core library desugaring configured")
           PY
       - name: Resolve packages
         working-directory: apps/${{ matrix.app }}
         run: flutter pub get
       - name: Build release APK
         working-directory: apps/${{ matrix.app }}
-        run: flutter build apk --release --dart-define=API_BASE_URL=https://zadfood-api-production.up.railway.app
+        run: flutter build apk --release --dart-define=API_BASE_URL=https://thhes-production.up.railway.app
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
