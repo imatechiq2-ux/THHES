@@ -65,7 +65,7 @@ jobs:
         run: flutter pub get
       - name: Build release APK
         working-directory: apps/${{ matrix.app }}
-        run: flutter build apk --release --dart-define=API_BASE_URL=https://thhes-production.up.railway.app
+        run: flutter build apk --release --dart-define=API_BASE_URL=https://zadfood-api-production.up.railway.app
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
