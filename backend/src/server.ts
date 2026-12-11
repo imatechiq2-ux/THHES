@@ -19,11 +19,11 @@ app.use(helmet());
 app.use(cors({origin:(process.env.CORS_ORIGINS??"*").split(",")}));
 app.use(express.json({limit:"1mb"}));
 app.use(rateLimit({windowMs:60_000,limit:120,standardHeaders:true,legacyHeaders:false}));
-const secret=process.env.JWT_SECRET;
+const secret: string = process.env.JWT_SECRET ?? "";
 if(!secret) throw new Error("JWT_SECRET is required");
 type Role="customer"|"restaurant"|"biker"|"admin";
 type Claims={sub:string;role:Role;restaurantId?:string};
-function auth(req:any,res:any,next:any){try{const h=req.headers.authorization??"";const token=h.startsWith("Bearer ")?h.slice(7):"";req.user=jwt.verify(token,secret) as Claims;next();}catch{return res.status(401).json({error:"unauthorized"});}}
+function auth(req:any,res:any,next:any){try{const h=req.headers.authorization??"";const token=h.startsWith("Bearer ")?h.slice(7):"";req.user=jwt.verify(token,secret) as unknown as Claims;next();}catch{return res.status(401).json({error:"unauthorized"});}}
 function roles(...allowed:Role[]){return (req:any,res:any,next:any)=>allowed.includes(req.user.role)?next():res.status(403).json({error:"forbidden"});}
 app.get("/health",(_req,res)=>res.json({ok:true,service:"zadfood-api",time:new Date().toISOString()}));
 app.post("/v1/device-tokens",auth,async(req:any,res)=>{
@@ -129,7 +129,7 @@ app.post("/v1/orders/:id/status",auth,async(req:any,res)=>{
   res.json({orderId:req.params.id,status:parsed.data.status});
  }catch(e:any){await c.query("rollback");res.status(409).json({error:e.message});}finally{c.release();}
 });
-io.use((socket,next)=>{try{const token=socket.handshake.auth?.token;if(!token)return next(new Error("unauthorized"));socket.data.user=jwt.verify(token,secret) as Claims;next();}catch{return next(new Error("unauthorized"));}});
+io.use((socket,next)=>{try{const token=socket.handshake.auth?.token;if(!token)return next(new Error("unauthorized"));socket.data.user=jwt.verify(token,secret) as unknown as Claims;next();}catch{return next(new Error("unauthorized"));}});
 io.on("connection",(socket)=>{const u=socket.data.user as Claims;socket.join(`user:${u.sub}`);if(u.restaurantId)socket.join(`restaurant:${u.restaurantId}`);const orderId=socket.handshake.auth?.orderId;if(typeof orderId==="string")socket.join(`order:${orderId}`);});
 
 app.post("/v1/auth/register-customer",async(req:any,res)=>{
