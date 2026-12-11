@@ -62,6 +62,17 @@ https://thhes-production.up.railway.app
 - [ ] توقيع إصدار الإنتاج وحفظ مفاتيح التوقيع بأمان.
 - [ ] إعداد AAB للنشر على Google Play عند الرغبة.
 
+## تطبيقات Android المستقلة
+
+تم إنشاء هياكل Flutter أولية مستقلة للتطبيقات الثلاثة داخل `apps/`:
+
+- `apps/customer` — تطبيق الزبون، `com.zadfood.customer`.
+- `apps/biker` — تطبيق السائق، `com.zadfood.biker`، واجهته باللغة الإنجليزية.
+- `apps/restaurant` — تطبيق المطعم، `com.zadfood.restaurant`.
+- `apps/FIREBASE_SETUP.md` — تعليمات وضع ملفات Firebase في مسارات Android الصحيحة.
+
+**الحالة:** ملفات Flutter الأساسية وملفات `pubspec.yaml` أُنشئت على GitHub. لم تُنشأ بعد مجلدات Android الأصلية ولم يتم اختبار البناء أو تفعيل Firebase برمجياً. الخطوة التالية هي توليد مشاريع Android لكل تطبيق، ثم إضافة ملفات Firebase الخاصة بكل تطبيق، وبعدها تنفيذ واجهات العمل والـ API.
+
 ## البنية التقنية المقترحة
 
 - **Frontend:** واجهة ويب متجاوبة، ثم Capacitor لتغليفها كتطبيق Android.
