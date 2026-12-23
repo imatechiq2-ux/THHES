@@ -149,14 +149,14 @@ class _AdminPageState extends State<AdminPage>{
   @override void initState(){super.initState();load();}
   Future<void> load()async{try{final d=await api.request('GET','/v1/admin/restaurants');if(mounted)setState(()=>restaurants=List<Map<String,dynamic>>.from(d['restaurants']));}catch(e){if(mounted)setState(()=>error=e.toString());}}
   Future<void> createRestaurant()async{
-    final n=TextEditingController(),desc=TextEditingController(),p=TextEditingController(),address=TextEditingController();
+    final n=TextEditingController(),desc=TextEditingController(),p=TextEditingController(),address=TextEditingController(),lat=TextEditingController(),lon=TextEditingController();
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('إضافة مطعم جديد'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       TextField(controller:n,decoration:const InputDecoration(labelText:'اسم المطعم')),
       TextField(controller:desc,decoration:const InputDecoration(labelText:'وصف مختصر')),
       TextField(controller:p,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'هاتف المطعم')),
       TextField(controller:address,decoration:const InputDecoration(labelText:'العنوان')),
     ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('إضافة المطعم'))]));
-    if(ok==true){if(n.text.trim().length<2){setState(()=>error='اكتب اسم المطعم بشكل صحيح');return;}setState(()=>{busy=true,error=null});try{final d=await api.request('POST','/v1/admin/restaurants',body:{'name':n.text.trim(),'description':desc.text.trim(),'phone':p.text.trim(),'addressText':address.text.trim()});final item=Map<String,dynamic>.from(d['restaurant']);setState(()=>{restaurants.add(item),selected=item['id'].toString()});}catch(e){setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
+    if(ok==true){if(n.text.trim().length<2){setState(()=>error='اكتب اسم المطعم بشكل صحيح');return;}setState(()=>{busy=true,error=null});try{final d=await api.request('POST','/v1/admin/restaurants',body:{'name':n.text.trim(),'description':desc.text.trim(),'phone':p.text.trim(),'addressText':address.text.trim(),if(lat.text.trim().isNotEmpty)'latitude':double.parse(lat.text.trim()),if(lon.text.trim().isNotEmpty)'longitude':double.parse(lon.text.trim())});final item=Map<String,dynamic>.from(d['restaurant']);setState(()=>{restaurants.add(item),selected=item['id'].toString()});}catch(e){setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
   }
   Future<void> createManager()async{if(selected==null){setState(()=>error='اختر المطعم أولاً');return;}setState(()=>{busy=true,error=null});try{final d=await api.request('POST','/v1/admin/restaurants/$selected/manager',body:{'fullName':name.text.trim(),'username':username.text.trim(),'password':password.text});if(mounted){setState(()=>error='تم إنشاء حساب صاحب المطعم بنجاح');name.clear();username.clear();password.clear();await load();}}catch(e){if(mounted)setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
   @override Widget build(BuildContext context){
