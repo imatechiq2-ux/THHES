@@ -369,7 +369,7 @@ async function start(){
    if(existing.rowCount) await pool.query("update users set username=$2,password_hash=$3,full_name=$4,role='admin',active=true where id=$1",[existing.rows[0].id,adminUsername,hash,"مدير النظام"]);
    else await pool.query("insert into users(username,phone_e164,password_hash,full_name,role,active) values($1,$2,$3,$4,'admin',true)",[adminUsername,adminPhone,hash,"مدير النظام"]);
   } else {
-   await pool.query("insert into users(username,password_hash,full_name,role,active) values($1,$2,$3,'admin',true) on conflict ((lower(username))) do update set password_hash=excluded.password_hash,full_name=excluded.full_name,role='admin',active=true",[adminUsername,hash,"مدير النظام"]);
+   await pool.query("insert into users(username,password_hash,full_name,role,active) values($1,$2,$3,'admin',true) on conflict ((lower(username))) where username is not null do update set password_hash=excluded.password_hash,full_name=excluded.full_name,role='admin',active=true",[adminUsername,hash,"مدير النظام"]);
   }
   console.log("Primary administrator account provisioned");
  } else {
