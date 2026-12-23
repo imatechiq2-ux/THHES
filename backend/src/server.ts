@@ -173,6 +173,7 @@ app.post("/v1/biker/profile",auth,roles("biker"),async(req:any,res)=>{
  const parsed=z.object({photoUrl:z.string().url().max(1000).nullable().optional(),plateNumber:z.string().max(30).nullable().optional()}).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
  await pool.query("insert into biker_profiles(user_id,photo_url,plate_number) values($1,$2,$3) on conflict(user_id) do update set photo_url=coalesce($2,biker_profiles.photo_url),plate_number=coalesce($3,biker_profiles.plate_number)",[req.user.sub,parsed.data.photoUrl??null,parsed.data.plateNumber??null]);
+ await pool.query("insert into biker_activity_log(restaurant_id,biker_user_id,event_type) select restaurant_id,$1,'profile_updated' from restaurant_bikers where biker_user_id=$1 and active=true",[req.user.sub]);
  res.json({profile:(await pool.query("select u.id,u.full_name,u.username,p.vehicle_type,p.plate_number,p.photo_url from users u left join biker_profiles p on p.user_id=u.id where u.id=$1",[req.user.sub])).rows[0]});
 });
 app.get("/v1/restaurant/reports/shifts",auth,roles("restaurant"),async(req:any,res)=>{
@@ -248,6 +249,7 @@ app.post("/v1/biker/shifts/:id/end-request",auth,roles("biker"),async(req:any,re
   if(existing.rowCount)throw new Error("request_already_pending");
   const r=await c.query("insert into shift_end_requests(shift_id,restaurant_id,biker_user_id,biker_note) values($1,$2,$3,$4) returning *",[req.params.id,s.rows[0].restaurant_id,req.user.sub,parsed.data.note??null]);
   await c.query("update biker_shifts set status='end_requested' where id=$1",[req.params.id]);
+  await c.query("insert into biker_activity_log(restaurant_id,biker_user_id,event_type,details) values($1,$2,'shift_end_requested',jsonb_build_object('shift_id',$3))",[s.rows[0].restaurant_id,req.user.sub,req.params.id]);
   await c.query("commit");
   const owner=await pool.query("select owner_user_id from restaurants where id=$1",[s.rows[0].restaurant_id]);
   if(owner.rowCount)await notifyUser(owner.rows[0].owner_user_id,"طلب إنهاء شفت", "أرسل أحد السائقين طلباً لإنهاء شفته.",{type:"shift_end_request",requestId:r.rows[0].id,shiftId:req.params.id});
@@ -275,6 +277,7 @@ app.post("/v1/restaurant/shift-end-requests/:id/decision",auth,roles("restaurant
   const ended=await c.query("update biker_shifts set status=$2,actual_ended_at=case when $2='ended' then now() else actual_ended_at end where id=$1 returning *",[q.rows[0].sid,shiftStatus]);
   if(status==="approved")await c.query("delete from live_biker_locations where biker_user_id=$1",[q.rows[0].biker_user_id]);
   await c.query("commit");
+  await pool.query("insert into biker_activity_log(restaurant_id,biker_user_id,actor_user_id,event_type,details) values($1,$2,$3,'shift_end_decision',jsonb_build_object('decision',$4,'shift_id',$5))",[restaurantId,q.rows[0].biker_user_id,req.user.sub,status,q.rows[0].sid]);
   await notifyUser(q.rows[0].biker_user_id,status==="approved"?"تمت الموافقة على إنهاء الشفت":"تم رفض طلب إنهاء الشفت",parsed.data.note??(status==="approved"?"انتهى الشفت.":"يرجى الاستمرار في الشفت."),{type:"shift_end_decision",decision:status,shiftId:q.rows[0].sid});
   io.to("user:"+q.rows[0].biker_user_id).emit("shift:end_decision",{decision:status,shift:ended.rows[0],note:parsed.data.note??null});
   res.json({decision:status,shift:ended.rows[0]});
