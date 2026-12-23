@@ -25,7 +25,7 @@ type Role="customer"|"restaurant"|"biker"|"admin";
 type Claims={sub:string;role:Role;restaurantId?:string};
 function auth(req:any,res:any,next:any){try{const h=req.headers.authorization??"";const token=h.startsWith("Bearer ")?h.slice(7):"";req.user=jwt.verify(token,secret) as unknown as Claims;next();}catch{return res.status(401).json({error:"unauthorized"});}}
 function roles(...allowed:Role[]){return (req:any,res:any,next:any)=>allowed.includes(req.user.role)?next():res.status(403).json({error:"forbidden"});}
-app.get("/health",(_req,res)=>res.json({ok:true,service:"zadfood-api",time:new Date().toISOString()}));
+app.get("/health",(_req,res)=>res.json({ok:true,service:"track-biker-api",time:new Date().toISOString()}));
 app.post("/v1/device-tokens",auth,async(req:any,res)=>{
  const parsed=z.object({token:z.string().min(20),platform:z.enum(["android","ios"])}).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
@@ -52,7 +52,7 @@ app.post("/v1/orders",auth,roles("customer"),async(req:any,res)=>{
   await c.query("insert into order_status_history(order_id,status,changed_by) values($1,'pending_restaurant',$2)",[order.rows[0].id,req.user.sub]);
   await c.query("commit");
   const restaurantOwner=restaurant.rows[0].owner_user_id;
-  await notifyUser(restaurantOwner,"طلب جديد من زاد فود",`لديك طلب جديد رقم ${order.rows[0].id}`,{type:"new_order",orderId:order.rows[0].id});
+  await notifyUser(restaurantOwner,"طلب جديد من Track Biker",`لديك طلب جديد رقم ${order.rows[0].id}`,{type:"new_order",orderId:order.rows[0].id});
   io.to(`restaurant:${parsed.data.restaurantId}`).emit("order:new",order.rows[0]);
   res.status(201).json({order:order.rows[0],paymentMethod:"cash_on_delivery"});
  }catch(e:any){await c.query("rollback");res.status(400).json({error:e.message==="restaurant_unavailable"||e.message==="address_not_found"||e.message==="product_unavailable"?e.message:"order_create_failed"});}
@@ -88,7 +88,7 @@ app.post("/v1/orders/:id/offer-biker",auth,roles("admin","restaurant"),async(req
   const bikers=await c.query("select user_id from biker_profiles where is_available=true and is_active=true");
   await c.query("update orders set status='finding_biker',updated_at=now() where id=$1",[req.params.id]);
   await c.query("commit");
-  for(const b of bikers.rows){await notifyUser(b.user_id,"New delivery request","A delivery is available. Open ZADFOOD BIKER to review it.",{type:"delivery_offer",orderId:req.params.id});}
+  for(const b of bikers.rows){await notifyUser(b.user_id,"New delivery request","A delivery is available. Open Track Biker BIKER to review it.",{type:"delivery_offer",orderId:req.params.id});}
   io.emit("dispatch:new",{orderId:req.params.id});
   res.json({offeredTo:bikers.rowCount});
  }catch(e:any){await c.query("rollback");res.status(409).json({error:e.message});}finally{c.release();}
@@ -103,7 +103,7 @@ app.post("/v1/orders/:id/claim",auth,roles("biker"),async(req:any,res)=>{
   const updated=await c.query("update orders set status='biker_assigned',biker_user_id=$2,updated_at=now() where id=$1 returning *",[req.params.id,req.user.sub]);
   await c.query("insert into order_status_history(order_id,status,changed_by) values($1,'biker_assigned',$2)",[req.params.id,req.user.sub]);
   await c.query("commit");
-  await notifyUser(q.rows[0].customer_user_id,"تم تعيين مندوب لطلبك","مندوب زاد فود في طريقه لاستلام طلبك.",{type:"order_update",orderId:req.params.id,status:"biker_assigned"});
+  await notifyUser(q.rows[0].customer_user_id,"تم تعيين مندوب لطلبك","مندوب Track Biker في طريقه لاستلام طلبك.",{type:"order_update",orderId:req.params.id,status:"biker_assigned"});
   io.to(`restaurant:${q.rows[0].restaurant_id}`).emit("order:biker_assigned",updated.rows[0]);
   res.json({order:updated.rows[0]});
  }catch(e:any){await c.query("rollback");res.status(409).json({error:e.message});}finally{c.release();}
@@ -124,7 +124,7 @@ app.post("/v1/orders/:id/status",auth,async(req:any,res)=>{
   await c.query("insert into order_status_history(order_id,status,changed_by) values($1,$2,$3)",[req.params.id,parsed.data.status,req.user.sub]);
   if(parsed.data.latitude!==undefined&&parsed.data.longitude!==undefined)await c.query("insert into biker_locations(order_id,biker_user_id,latitude,longitude) values($1,$2,$3,$4)",[req.params.id,req.user.sub,parsed.data.latitude,parsed.data.longitude]);
   await c.query("commit");
-  await notifyUser(o.customer_user_id,"تحديث طلب زاد فود",`حالة طلبك: ${parsed.data.status}`,{type:"order_update",orderId:req.params.id,status:parsed.data.status});
+  await notifyUser(o.customer_user_id,"تحديث طلب Track Biker",`حالة طلبك: ${parsed.data.status}`,{type:"order_update",orderId:req.params.id,status:parsed.data.status});
   io.to(`order:${req.params.id}`).emit("order:status",{orderId:req.params.id,status:parsed.data.status});
   res.json({orderId:req.params.id,status:parsed.data.status});
  }catch(e:any){await c.query("rollback");res.status(409).json({error:e.message});}finally{c.release();}
@@ -283,7 +283,7 @@ setInterval(async()=>{
   for(const shift of expired.rows){await pool.query("delete from live_biker_locations where biker_user_id=$1",[shift.biker_user_id]);await pool.query("update shift_end_requests set status='rejected',manager_note='انتهى وقت الشفت المجدول تلقائياً',decided_at=now() where shift_id=$1 and status='pending'",[shift.id]);io.to(`user:${shift.biker_user_id}`).emit('shift:expired',{shiftId:shift.id});}
   const due=await pool.query("update biker_shifts set status='awaiting_start' where status='scheduled' and scheduled_start<=now() and scheduled_end>now() returning id,biker_user_id");
   for(const shift of due.rows){
-   await notifyUser(shift.biker_user_id,"بدأ وقت شفتك","حان موعد شفتك في زاد فود. افتح التطبيق واضغط بدء الشفت لتفعيل GPS.",{type:"shift_started_time",shiftId:shift.id});
+   await notifyUser(shift.biker_user_id,"بدأ وقت شفتك","حان موعد شفتك في Track Biker. افتح التطبيق واضغط بدء الشفت لتفعيل GPS.",{type:"shift_started_time",shiftId:shift.id});
    io.to(`user:${shift.biker_user_id}`).emit("shift:due",{shiftId:shift.id});
   }
  }catch(error){console.error("Shift start notifier failed",error);}
@@ -356,7 +356,7 @@ async function start(){
  await pool.query(sql);
  await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS username text");
  await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_uidx ON users(lower(username)) WHERE username IS NOT NULL");
- console.log("ZADFOOD PostgreSQL schema is ready");
+ console.log("Track Biker PostgreSQL schema is ready");
  await pool.query("update users set username=phone_e164 where username is null and phone_e164 is not null");
  const adminPhone=(process.env.ADMIN_PHONE??process.env.ADMIN_USER??"").trim();
  const adminUsername=(process.env.ADMIN_LOGIN??"admin").trim().toLowerCase();
@@ -375,7 +375,7 @@ async function start(){
  } else {
   console.warn("Primary administrator not provisioned: ADMIN_PASS is missing");
  }
- httpServer.listen(port,"0.0.0.0",()=>console.log(`ZADFOOD API listening on ${port}`));
+ httpServer.listen(port,"0.0.0.0",()=>console.log(`Track Biker API listening on ${port}`));
 }
 start().catch((error)=>{console.error("Startup failed",error);process.exit(1);});
 
