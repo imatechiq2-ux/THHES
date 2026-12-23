@@ -120,6 +120,59 @@ jobs:
               source = source.replace("class MainActivity : FlutterActivity()", "class MainActivity : FlutterFragmentActivity()")
               activity.write_text(source)
           PY
+      - name: Configure permanent Android release signing
+        working-directory: apps/manager_biker
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/track-release.jks
+          echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          gradle = Path("android/app/build.gradle.kts")
+          text = gradle.read_text()
+          android_open = re.search(r'android\\s*\\{', text)
+          if not android_open:
+              raise SystemExit("android block not found")
+          signing = """
+              signingConfigs {
+                  create("release") {
+                      storeFile = file("track-release.jks")
+                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+          """
+          if 'create("release")' not in text:
+              pos = android_open.end()
+              text = text[:pos] + signing + text[pos:]
+          text, count = re.subn(
+              r'signingConfig\\s*=\\s*signingConfigs\\.getByName\\("debug"\\)',
+              'signingConfig = signingConfigs.getByName("release")',
+              text
+          )
+          if count == 0:
+              # Handle generated templates that do not specify a debug signingConfig.
+              release_block = re.search(r'buildTypes\\s*\\{\\s*release\\s*\\{', text)
+              if not release_block:
+                  raise SystemExit("release buildType block not found")
+              pos = release_block.end()
+              text = text[:pos] + '\\n            signingConfig = signingConfigs.getByName("release")' + text[pos:]
+          gradle.write_text(text)
+          PY
       - name: Render Track Biker launcher icon
         working-directory: apps/manager_biker
         run: |
