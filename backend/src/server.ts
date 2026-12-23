@@ -325,6 +325,34 @@ app.post("/v1/biker/alerts/:id/acknowledge",auth,roles("biker"),async(req:any,re
  if(!q.rowCount)return res.status(404).json({error:"alert_not_found"});
  res.json({acknowledged:true,alert:q.rows[0]});
 });
+app.post("/v1/restaurant/weather/notify",auth,roles("restaurant"),async(req:any,res)=>{
+ const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const r=await pool.query("select latitude,longitude,name from restaurants where id=$1 and active=true",[restaurantId]);
+ if(!r.rowCount||r.rows[0].latitude==null||r.rows[0].longitude==null)return res.status(409).json({error:"restaurant_location_required"});
+ try{
+  const lat=Number(r.rows[0].latitude),lon=Number(r.rows[0].longitude);
+  const url="https://api.open-meteo.com/v1/forecast?latitude="+encodeURIComponent(lat)+"&longitude="+encodeURIComponent(lon)+"&current=precipitation,rain,showers,weather_code&hourly=precipitation_probability&forecast_days=1&timezone=Asia%2FBaghdad";
+  const response=await fetch(url,{signal:AbortSignal.timeout(8000)});if(!response.ok)throw new Error("weather_provider_unavailable");
+  const weather:any=await response.json();if(!weather.current||!weather.hourly)throw new Error("weather_data_unavailable");
+  const currentRain=Number(weather.current.precipitation??0)>0||Number(weather.current.rain??0)>0||Number(weather.current.showers??0)>0;
+  const nextHours=(weather.hourly.precipitation_probability??[]).slice(0,6).map((v:any)=>Number(v??0));
+  const maxProbability=nextHours.length?Math.max(...nextHours):0;
+  if(!currentRain&&maxProbability<70)return res.json({sent:0,reason:"no_rain_expected",source:"Open-Meteo",observedAt:weather.current.time,maxProbability});
+  const message=currentRain?"أمطار مرصودة حالياً قرب المطعم. يرجى القيادة بحذر وترك مسافة أمان.":"احتمال هطول أمطار خلال الساعات الست القادمة: "+maxProbability+"%. يرجى الاستعداد والقيادة بحذر.";
+  const bikers=await pool.query("select biker_user_id from restaurant_bikers where restaurant_id=$1 and active=true",[restaurantId]);
+  let sent=0,skipped=0;
+  for(const b of bikers.rows){
+   const recent=await pool.query("select 1 from biker_alerts where restaurant_id=$1 and biker_user_id=$2 and type='weather' and created_at>now()-interval '3 hours' limit 1",[restaurantId,b.biker_user_id]);
+   if(recent.rowCount){skipped++;continue;}
+   const title=currentRain?"تنبيه طقس: أمطار حالية":"تنبيه طقس: أمطار متوقعة";
+   const inserted=await pool.query("insert into biker_alerts(restaurant_id,biker_user_id,created_by,type,title,message,severity) values($1,$2,$3,'weather',$4,$5,'warning') returning *",[restaurantId,b.biker_user_id,req.user.sub,title,message]);
+   io.to("user:"+b.biker_user_id).emit("biker:alert",inserted.rows[0]);
+   await notifyUser(b.biker_user_id,title,message,{type:"biker_alert",alertId:String(inserted.rows[0].id),severity:"warning"});
+   sent++;
+  }
+  return res.json({sent,skipped,source:"Open-Meteo",observedAt:weather.current.time,maxProbability,currentRain});
+ }catch(error){console.error("Automatic weather alert failed",error);return res.status(502).json({error:"weather_provider_unavailable"});}
+});
 app.get("/v1/restaurant/weather",auth,roles("restaurant"),async(req:any,res)=>{
  const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
  const r=await pool.query("select latitude,longitude,name from restaurants where id=$1 and active=true",[restaurantId]);
