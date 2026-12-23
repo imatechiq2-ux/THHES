@@ -1,9 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -191,7 +197,7 @@ class _ManagerPageState extends State<ManagerPage>{
     try{
       final d=await api.request('POST','/v1/chat/conversations',body:{'bikerUserId':biker['id'].toString()});
       final conv=Map<String,dynamic>.from(d['conversation']);
-      if(mounted)await Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatPage(conversationId:conv['id'].toString(),title:(biker['full_name']??'السائق').toString())));
+      if(mounted)await Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatPage(conversationId:conv['id'].toString(),title:(biker['full_name']??'السائق').toString(),restaurantId:conv['restaurant_id'].toString(),bikerUserId:biker['id'].toString())));
     }catch(e){if(mounted)setState(()=>error=e.toString());}
   }
   Future<void> addBiker()async{
@@ -306,16 +312,33 @@ class _ChatInboxPageState extends State<ChatInboxPage>{
  List<Map<String,dynamic>> items=[];String? error;
  @override void initState(){super.initState();load();}
  Future<void> load()async{try{final d=await api.request('GET','/v1/chat/conversations');if(mounted)setState(()=>items=List<Map<String,dynamic>>.from(d['conversations']));}catch(e){if(mounted)setState(()=>error=e.toString());}}
- @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('المحادثات'),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh))]),body:error!=null?Center(child:Text(error!)):items.isEmpty?const Center(child:Text('لا توجد محادثات بعد.')):ListView(children:items.map((c){final title=api.user?['role']=='biker'?c['restaurant_name']:c['biker_name'];return ListTile(leading:const CircleAvatar(child:Icon(Icons.person)),title:Text(title?.toString()??'محادثة'),subtitle:Text(c['last_message']?.toString()??'ابدأ المحادثة'),trailing:const Icon(Icons.chevron_left),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatPage(conversationId:c['id'].toString(),title:title?.toString()??'محادثة'))).then((_)=>load()));}).toList()));
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('المحادثات'),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh))]),body:error!=null?Center(child:Text(error!)):items.isEmpty?const Center(child:Text('لا توجد محادثات بعد.')):ListView(children:items.map((c){final title=api.user?['role']=='biker'?c['restaurant_name']:c['biker_name'];return ListTile(leading:const CircleAvatar(child:Icon(Icons.person)),title:Text(title?.toString()??'محادثة'),subtitle:Text(c['last_message']?.toString()??'ابدأ المحادثة'),trailing:const Icon(Icons.chevron_left),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatPage(conversationId:c['id'].toString(),title:title?.toString()??'محادثة',restaurantId:c['restaurant_id'].toString(),bikerUserId:c['biker_user_id'].toString()))).then((_)=>load()));}).toList()));
 }
-class ChatPage extends StatefulWidget {final String conversationId,title;const ChatPage({super.key,required this.conversationId,required this.title});@override State<ChatPage> createState()=>_ChatPageState();}
+class ChatPage extends StatefulWidget {final String conversationId,title,restaurantId,bikerUserId;const ChatPage({super.key,required this.conversationId,required this.title,required this.restaurantId,required this.bikerUserId});@override State<ChatPage> createState()=>_ChatPageState();}
 class _ChatPageState extends State<ChatPage>{
- final text=TextEditingController();List<Map<String,dynamic>> messages=[];io.Socket? socket;String? error;bool busy=false;
+ final text=TextEditingController();final picker=ImagePicker();final recorder=AudioRecorder();final player=AudioPlayer();List<Map<String,dynamic>> messages=[];io.Socket? socket;String? error;bool busy=false,recording=false;String? recordPath;
  @override void initState(){super.initState();load();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('chat:message',(d){if(d is Map&&mounted){final m=Map<String,dynamic>.from(d);if(!messages.any((x)=>x['id']==m['id']))setState(()=>messages=[...messages,m]);}});}
  Future<void> load()async{try{final d=await api.request('GET','/v1/chat/conversations/'+widget.conversationId+'/messages');if(mounted)setState(()=>messages=List<Map<String,dynamic>>.from(d['messages']));}catch(e){if(mounted)setState(()=>error=e.toString());}}
+ Future<void> uploadMedia(Uint8List bytes,String mime,String type)async{
+  setState(()=>busy=true);
+  try{
+   final up=await api.request('POST','/v1/storage/upload-url',body:{'purpose':'message_media','restaurantId':widget.restaurantId,'bikerUserId':widget.bikerUserId,'contentType':mime,'sizeBytes':bytes.length});
+   final response=await http.put(Uri.parse(up['uploadUrl']),headers:{'Content-Type':mime},body:bytes);
+   if(response.statusCode<200||response.statusCode>=300)throw Exception('media_upload_failed');
+   final d=await api.request('POST','/v1/chat/conversations/'+widget.conversationId+'/messages',body:{'type':type,'mediaPath':up['path']});
+   final m=Map<String,dynamic>.from(d['message']);if(mounted)setState(()=>messages=[...messages,m]);
+  }catch(e){if(mounted)setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}
+ }
+ Future<void> pickImage()async{if(api.user?['role']=='biker')return;final file=await picker.pickImage(source:ImageSource.gallery,imageQuality:82,maxWidth:1600);if(file==null)return;final bytes=await file.readAsBytes();final name=file.name.toLowerCase();final mime=name.endsWith('.png')?'image/png':name.endsWith('.webp')?'image/webp':'image/jpeg';await uploadMedia(bytes,mime,'image');}
+ Future<void> toggleRecording()async{
+  if(api.user?['role']=='biker')return;
+  if(!recording){try{if(!await recorder.hasPermission()){setState(()=>error='يجب السماح باستخدام الميكروفون');return;}final dir=await getTemporaryDirectory();recordPath=dir.path+'/track-'+DateTime.now().millisecondsSinceEpoch.toString()+'.m4a';await recorder.start(const RecordConfig(encoder:AudioEncoder.aacLc),path:recordPath!);setState(()=>recording=true);}catch(e){setState(()=>error=e.toString());}}
+  else{try{final path=await recorder.stop();setState(()=>recording=false);if(path!=null){final bytes=await File(path).readAsBytes();await uploadMedia(bytes,'audio/mp4','audio');}}catch(e){setState(()=>{recording=false,error=e.toString()});}}
+ }
+ Future<void> playAudio(String path)async{try{final d=await api.request('POST','/v1/storage/download-url',body:{'path':path});await player.play(UrlSource(d['signedUrl']));}catch(e){if(mounted)setState(()=>error=e.toString());}}
  Future<void> send()async{final value=text.text.trim();if(value.isEmpty||busy)return;text.clear();setState(()=>busy=true);try{final d=await api.request('POST','/v1/chat/conversations/'+widget.conversationId+'/messages',body:{'type':'text','body':value});final m=Map<String,dynamic>.from(d['message']);if(mounted&&!messages.any((x)=>x['id']==m['id']))setState(()=>messages=[...messages,m]);}catch(e){if(mounted)setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
- @override void dispose(){socket?.dispose();text.dispose();super.dispose();}
- @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.title)),body:Column(children:[if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),Expanded(child:ListView(padding:const EdgeInsets.all(12),children:messages.map((m){final mine=m['sender_user_id']==api.user?['id'];return Align(alignment:mine?Alignment.centerRight:Alignment.centerLeft,child:Container(margin:const EdgeInsets.symmetric(vertical:4),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:mine?const Color(0xffe1f2e8):const Color(0xffedf2f8),borderRadius:BorderRadius.circular(14)),child:Column(crossAxisAlignment:CrossAxisAlignment.end,children:[Text(m['body']??''),Text(m['read_at']!=null?'تمت القراءة':m['delivered_at']!=null?'تم التسليم':'',style:const TextStyle(fontSize:10,color:Colors.black54))])));}).toList())),SafeArea(child:Padding(padding:const EdgeInsets.all(8),child:Row(children:[Expanded(child:TextField(controller:text,decoration:const InputDecoration(hintText:'اكتب رسالة...',border:OutlineInputBorder(),isDense:true),onSubmitted:(_)=>send())),IconButton(onPressed:busy?null:send,icon:const Icon(Icons.send))])))]));
+ @override void dispose(){socket?.dispose();recorder.dispose();player.dispose();text.dispose();super.dispose();}
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.title)),body:Column(children:[if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),Expanded(child:ListView(padding:const EdgeInsets.all(12),children:messages.map((m){final mine=m['sender_user_id']==api.user?['id'];return Align(alignment:mine?Alignment.centerRight:Alignment.centerLeft,child:Container(margin:const EdgeInsets.symmetric(vertical:4),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:mine?const Color(0xffe1f2e8):const Color(0xffedf2f8),borderRadius:BorderRadius.circular(14)),child:Column(crossAxisAlignment:CrossAxisAlignment.end,children:[m['message_type']=='text'?Text(m['body']??''):m['message_type']=='image'?FutureBuilder<Map<String,dynamic>>(future:api.request('POST','/v1/storage/download-url',body:{'path':m['media_path']}),builder:(ctx,s)=>s.hasData?Image.network(s.data!['signedUrl'],width:210):const Text('تحميل الصورة...')):TextButton.icon(onPressed:()=>playAudio(m['media_path'].toString()),icon:const Icon(Icons.play_circle),label:const Text('تشغيل التسجيل')),Text(m['read_at']!=null?'تمت القراءة':m['delivered_at']!=null?'تم التسليم':'',style:const TextStyle(fontSize:10,color:Colors.black54))])));}).toList())),SafeArea(child:Padding(padding:const EdgeInsets.all(8),child:Row(children:[if(api.user?['role']!='biker')IconButton(onPressed:busy?null:pickImage,icon:const Icon(Icons.image)),if(api.user?['role']!='biker')IconButton(onPressed:busy?null:toggleRecording,color:recording?Colors.red:null,icon:Icon(recording?Icons.stop_circle:Icons.mic)),Expanded(child:TextField(controller:text,decoration:const InputDecoration(hintText:'اكتب رسالة...',border:OutlineInputBorder(),isDense:true),onSubmitted:(_)=>send())),IconButton(onPressed:busy?null:send,icon:const Icon(Icons.send))])))]));
 }
 
 class BikerPage extends StatefulWidget {const BikerPage({super.key});@override State<BikerPage> createState()=>_BikerPageState();}
