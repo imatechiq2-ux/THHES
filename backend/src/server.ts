@@ -263,6 +263,18 @@ app.get("/v1/restaurant/live-locations",auth,roles("restaurant"),async(req:any,r
 io.use((socket,next)=>{try{const token=socket.handshake.auth?.token;if(!token)return next(new Error("unauthorized"));socket.data.user=jwt.verify(token,secret) as unknown as Claims;next();}catch{return next(new Error("unauthorized"));}});
 io.on("connection",(socket)=>{const u=socket.data.user as Claims;socket.join(`user:${u.sub}`);if(u.restaurantId)socket.join(`restaurant:${u.restaurantId}`);const orderId=socket.handshake.auth?.orderId;if(typeof orderId==="string")socket.join(`order:${orderId}`);});
 
+// Promote due scheduled shifts and notify the assigned courier using Baghdad wall-clock schedules
+// represented as absolute timestamptz instants in PostgreSQL.
+setInterval(async()=>{
+ try{
+  const due=await pool.query("update biker_shifts set status='awaiting_start' where status='scheduled' and scheduled_start<=now() and scheduled_end>now() returning id,biker_user_id");
+  for(const shift of due.rows){
+   await notifyUser(shift.biker_user_id,"بدأ وقت شفتك","حان موعد شفتك في زاد فود. افتح التطبيق واضغط بدء الشفت لتفعيل GPS.",{type:"shift_started_time",shiftId:shift.id});
+   io.to(`user:${shift.biker_user_id}`).emit("shift:due",{shiftId:shift.id});
+  }
+ }catch(error){console.error("Shift start notifier failed",error);}
+},30000);
+
 app.post("/v1/auth/register-customer",async(req:any,res)=>{
  const parsed=z.object({fullName:z.string().min(2).max(100),phone:z.string().regex(/^\\+?[0-9]{8,15}$/),password:z.string().min(10).max(72)}).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
