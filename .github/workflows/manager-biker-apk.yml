@@ -82,6 +82,9 @@ jobs:
           close = text.find(">")
           text = text[:close+1] + "\n" + "\n".join(missing) + text[close+1:]
           text = text.replace('android:label="zadfood_manager_biker"', 'android:label="Track Biker"')
+          metadata = '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="zadfood_orders" />'
+          if "com.google.firebase.messaging.default_notification_channel_id" not in text:
+              text = text.replace("<application", "<application\\n        " + metadata, 1)
           manifest.write_text(text)
 
           # local_auth requires FragmentActivity on Android.
