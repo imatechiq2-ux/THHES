@@ -357,15 +357,23 @@ async function start(){
  await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS username text");
  await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_uidx ON users(lower(username)) WHERE username IS NOT NULL");
  console.log("ZADFOOD PostgreSQL schema is ready");
- const adminPhone=(process.env.ADMIN_USER??"").trim();
+ await pool.query("update users set username=phone_e164 where username is null and phone_e164 is not null");
+ const adminPhone=(process.env.ADMIN_PHONE??process.env.ADMIN_USER??"").trim();
+ const adminUsername=(process.env.ADMIN_LOGIN??"admin").trim().toLowerCase();
  const adminPassword=(process.env.ADMIN_PASS??"").trim();
- if(adminPhone && adminPassword){
+ if(adminPassword){
   if(adminPassword.length<16) throw new Error("ADMIN_PASS must be at least 16 characters");
   const hash=await bcrypt.hash(adminPassword,12);
-  await pool.query("insert into users(phone_e164,password_hash,full_name,role,active) values($1,$2,$3,$4,true) on conflict(phone_e164) do update set password_hash=excluded.password_hash,full_name=excluded.full_name,role=excluded.role,active=true",[adminPhone,hash,"مدير النظام","admin"]);
+  if(adminPhone){
+   const existing=await pool.query("select id from users where phone_e164=$1 limit 1",[adminPhone]);
+   if(existing.rowCount) await pool.query("update users set username=$2,password_hash=$3,full_name=$4,role='admin',active=true where id=$1",[existing.rows[0].id,adminUsername,hash,"مدير النظام"]);
+   else await pool.query("insert into users(username,phone_e164,password_hash,full_name,role,active) values($1,$2,$3,$4,'admin',true)",[adminUsername,adminPhone,hash,"مدير النظام"]);
+  } else {
+   await pool.query("insert into users(username,password_hash,full_name,role,active) values($1,$2,$3,'admin',true) on conflict ((lower(username))) do update set password_hash=excluded.password_hash,full_name=excluded.full_name,role='admin',active=true",[adminUsername,hash,"مدير النظام"]);
+  }
   console.log("Primary administrator account provisioned");
  } else {
-  console.warn("Primary administrator not provisioned: ADMIN_USER or ADMIN_PASS is missing");
+  console.warn("Primary administrator not provisioned: ADMIN_PASS is missing");
  }
  httpServer.listen(port,"0.0.0.0",()=>console.log(`ZADFOOD API listening on ${port}`));
 }
