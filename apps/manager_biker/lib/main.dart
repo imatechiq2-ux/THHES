@@ -133,9 +133,9 @@ class _AdminPageState extends State<AdminPage>{
 Widget _adminStat(String title,String value,IconData icon)=>Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16),border:Border.all(color:const Color(0xffdce8f7))),child:Row(children:[Icon(icon,color:const Color(0xff1769c2)),const SizedBox(width:9),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(value,style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),Text(title,style:const TextStyle(fontSize:12,color:Colors.black54))]))]));
 class ManagerPage extends StatefulWidget {const ManagerPage({super.key});@override State<ManagerPage> createState()=>_ManagerPageState();}
 class _ManagerPageState extends State<ManagerPage>{
-  List<Map<String,dynamic>> locations=[];List<Map<String,dynamic>> requests=[];List<Map<String,dynamic>> bikers=[];List<Map<String,dynamic>> shifts=[];Timer? timer;io.Socket? socket;String? error;
+  List<Map<String,dynamic>> locations=[];List<Map<String,dynamic>> requests=[];List<Map<String,dynamic>> bikers=[];List<Map<String,dynamic>> shifts=[];List<Map<String,dynamic>> alerts=[];Timer? timer;io.Socket? socket;String? error;
   @override void initState(){super.initState();load();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:location',(data){if(data is Map<String,dynamic>){if(mounted)setState(()=>locations=[...locations.where((x)=>x['biker_user_id']!=data['biker_user_id']),Map<String,dynamic>.from(data)]);}else{load();}});socket!.on('shift:end_request',(_)=>load());timer=Timer.periodic(const Duration(seconds:15),(_)=>load());}
-  Future<void> load()async{try{final a=await api.request('GET','/v1/restaurant/live-locations');final b=await api.request('GET','/v1/restaurant/shift-end-requests');final c=await api.request('GET','/v1/restaurant/bikers');final d=await api.request('GET','/v1/restaurant/shifts');if(mounted)setState(()=>{locations=List<Map<String,dynamic>>.from(a['locations']),requests=List<Map<String,dynamic>>.from(b['requests']),bikers=List<Map<String,dynamic>>.from(c['bikers']),shifts=List<Map<String,dynamic>>.from(d['shifts']),error=null});}catch(e){if(mounted)setState(()=>error=e.toString());}}
+  Future<void> load()async{try{final a=await api.request('GET','/v1/restaurant/live-locations');final b=await api.request('GET','/v1/restaurant/shift-end-requests');final c=await api.request('GET','/v1/restaurant/bikers');final d=await api.request('GET','/v1/restaurant/shifts');final e=await api.request('GET','/v1/restaurant/alerts');if(mounted)setState(()=>{locations=List<Map<String,dynamic>>.from(a['locations']),requests=List<Map<String,dynamic>>.from(b['requests']),bikers=List<Map<String,dynamic>>.from(c['bikers']),shifts=List<Map<String,dynamic>>.from(d['shifts']),alerts=List<Map<String,dynamic>>.from(e['alerts']),error=null});}catch(e){if(mounted)setState(()=>error=e.toString());}}
 
   Future<void> addBiker()async{
     final name=TextEditingController(),username=TextEditingController(),password=TextEditingController();
@@ -145,6 +145,39 @@ class _ManagerPageState extends State<ManagerPage>{
       TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة مرور مؤقتة')),
     ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('إنشاء الحساب'))]));
     if(ok==true){try{await api.request('POST','/v1/restaurant/bikers',body:{'fullName':name.text,'username':username.text,'password':password.text,'vehicleType':'motorcycle'});await load();}catch(e){setState(()=>error=e.toString());}}
+  }
+  Future<void> sendAlert(Map<String,dynamic> biker)async{
+    final title=TextEditingController(text:'تنبيه من إدارة المطعم');
+    final message=TextEditingController();
+    String type='general',severity='warning';bool busy=false;String? problem;
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh)=>AlertDialog(
+      title:Text('إرسال تنبيه إلى ${biker['full_name']??biker['biker_name']??'السائق'}'),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        DropdownButtonFormField<String>(value:type,decoration:const InputDecoration(labelText:'سبب التنبيه'),items:const [
+          DropdownMenuItem(value:'delay',child:Text('تأخير عن الوقت المحدد')),
+          DropdownMenuItem(value:'slow_speed',child:Text('سرعة منخفضة')),
+          DropdownMenuItem(value:'stopped',child:Text('توقف غير معتاد')),
+          DropdownMenuItem(value:'weather',child:Text('طقس ممطر / تحذير جوي')),
+          DropdownMenuItem(value:'safety',child:Text('تنبيه سلامة')),
+          DropdownMenuItem(value:'general',child:Text('تنبيه عام')),
+        ],onChanged:(v)=>refresh(()=>type=v??type)),
+        TextField(controller:title,decoration:const InputDecoration(labelText:'عنوان التنبيه')),
+        TextField(controller:message,maxLines:3,decoration:const InputDecoration(labelText:'التعليمات أو التفاصيل')),
+        DropdownButtonFormField<String>(value:severity,decoration:const InputDecoration(labelText:'الأهمية'),items:const [
+          DropdownMenuItem(value:'info',child:Text('معلومة')),
+          DropdownMenuItem(value:'warning',child:Text('تحذير')),
+          DropdownMenuItem(value:'urgent',child:Text('عاجل')),
+        ],onChanged:(v)=>refresh(()=>severity=v??severity)),
+        if(problem!=null)Text(problem!,style:const TextStyle(color:Colors.red)),
+      ])),
+      actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:busy?null:()async{
+        if(message.text.trim().length<3){refresh(()=>problem='اكتب تفاصيل التنبيه');return;}
+        refresh(()=>{busy=true,problem=null});
+        try{await api.request('POST','/v1/restaurant/bikers/${biker['id']}/alerts',body:{'type':type,'title':title.text.trim(),'message':message.text.trim(),'severity':severity});if(ctx.mounted)Navigator.pop(ctx,true);}
+        catch(e){refresh(()=>{busy=false,problem=e.toString()});}
+      },child:Text(busy?'جارٍ الإرسال...':'إرسال بصوت تنبيه'))]
+    )));
+    if(ok==true)await load();
   }
   Future<void> addShift()async{
     if(bikers.isEmpty){setState(()=>error='أضف سائقاً أولاً');return;}
@@ -193,7 +226,9 @@ class _ManagerPageState extends State<ManagerPage>{
         ]))),
         const SizedBox(height:16),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('السائقون المباشرون',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),Text('${points.length} متصل')]),
         if(points.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(18),child:Text('لا توجد مواقع مباشرة حالياً.'))),
-        ...points.map((p)=>Card(color:Colors.white,elevation:0,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14),side:const BorderSide(color:Color(0xffe1eae4))),child:ListTile(leading:const CircleAvatar(backgroundColor:Color(0xffe7f2eb),child:Icon(Icons.delivery_dining,color:Color(0xff176b4d))),title:Text('${p['biker_name']}',style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text('${p['movement_state']=='stopped'?'متوقف':'يتحرك'} • ${p['speed_kmh']??'—'} كم/س'),trailing:Text(p['recorded_at'].toString().substring(11,16))))),
+        ...points.map((p)=>Card(color:Colors.white,elevation:0,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14),side:const BorderSide(color:Color(0xffe1eae4))),child:ListTile(leading:const CircleAvatar(backgroundColor:Color(0xffe7f2eb),child:Icon(Icons.delivery_dining,color:Color(0xff176b4d))),title:Text('${p['biker_name']}',style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text('${p['movement_state']=='stopped'?'متوقف':'يتحرك'} • ${p['speed_kmh']??'—'} كم/س'),trailing:Wrap(crossAxisAlignment:WrapCrossAlignment.center,spacing:2,children:[Text(p['recorded_at'].toString().substring(11,16)),IconButton(tooltip:'إرسال تحذير صوتي',onPressed:()=>sendAlert({'id':p['biker_user_id'],'biker_name':p['biker_name']}),icon:const Icon(Icons.notifications_active_outlined,color:Color(0xff1769c2))) ])))),
+        const SizedBox(height:14),const Text('سجل التنبيهات المرسلة',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff102f59))),
+        ...alerts.take(8).map((a)=>Card(child:ListTile(leading:Icon(a['severity']=='urgent'?Icons.warning_rounded:Icons.notifications_active_rounded,color:a['severity']=='urgent'?Colors.red:Colors.orange),title:Text('${a['biker_name']}: ${a['title']}'),subtitle:Text(a['message']),trailing:Text(a['acknowledged_at']==null?'بانتظار الاطلاع':'تم الاطلاع')))),
         const SizedBox(height:14),const Text('جدول الشفتات',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),
         ...shifts.take(12).map((sh)=>Card(color:Colors.white,elevation:0,child:ListTile(leading:const Icon(Icons.event_available,color:Color(0xff176b4d)),title:Text(sh['biker_name']??'سائق'),subtitle:Text('${baghdadDisplay(sh['scheduled_start'])} — ${baghdadDisplay(sh['scheduled_end'])}'),trailing:Text(sh['status'])))),
         const SizedBox(height:12),const Text('طلبات إنهاء الشفت',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),
