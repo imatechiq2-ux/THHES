@@ -1,23 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
 <defs>
- <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#102b59"/><stop offset="1" stop-color="#050d20"/></linearGradient>
- <linearGradient id="pin" x2="1" y2="1"><stop stop-color="#ff4747"/><stop offset="1" stop-color="#d90020"/></linearGradient>
- <linearGradient id="blue" x2="1" y2="1"><stop stop-color="#39a0ff"/><stop offset="1" stop-color="#123d8b"/></linearGradient>
+ <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#06234c"/><stop offset="1" stop-color="#020817"/></linearGradient>
+ <linearGradient id="red" x2="0" y2="1"><stop stop-color="#ff2929"/><stop offset="1" stop-color="#c90018"/></linearGradient>
+ <linearGradient id="blue" x2="0" y2="1"><stop stop-color="#1685ed"/><stop offset="1" stop-color="#07336e"/></linearGradient>
 </defs>
-<rect width="512" height="512" rx="112" fill="url(#bg)"/>
-<g opacity=".18" stroke="#69a9ff" stroke-width="5" fill="none"><path d="M-20 130 532 330M-20 245 532 445M80 -20 300 532M240 -20 460 532M-20 390 532 190"/></g>
-<path d="M256 42c-94 0-170 76-170 170 0 121 170 260 170 260s170-139 170-260C426 118 350 42 256 42Z" fill="url(#pin)" stroke="#ffb1b7" stroke-width="8"/>
-<circle cx="256" cy="212" r="119" fill="#07172e" stroke="#fff" stroke-width="9"/>
-<path d="M151 238 180 206 208 223 234 182 257 210 286 187 318 223 345 207 365 238Z" fill="url(#blue)" opacity=".95"/>
-<path d="M175 300h164" stroke="#8cc8ff" stroke-width="8" stroke-linecap="round"/>
-<g fill="none" stroke="#f4f7ff" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
- <circle cx="181" cy="334" r="48"/><circle cx="337" cy="334" r="48"/>
- <path d="m181 334 62-74 54 74h40l-54-91h-48l-54 91m62-74-23-35h-35m57 35 48-25"/>
+<rect width="512" height="512" rx="92" fill="url(#bg)"/>
+<g fill="none" stroke="#28609a" stroke-width="7" opacity=".42"><path d="M-20 110 532 300M-20 220 532 410M40 -20 260 532M220 -20 440 532M-20 390 532 170"/></g>
+<circle cx="250" cy="185" r="145" fill="url(#red)" stroke="#f4f7ff" stroke-width="5"/>
+<circle cx="250" cy="185" r="105" fill="#06152c" stroke="#050b19" stroke-width="9"/>
+<circle cx="250" cy="185" r="91" fill="url(#blue)"/>
+<path d="M165 211h170v-31h-35v-23h-28v23h-23v-52l-29 17v35h-20v-48l-32-12v60h-3Z" fill="#05295a"/>
+<path d="M440 78c-17 0-30 13-30 30 0 23 30 54 30 54s30-31 30-54c0-17-13-30-30-30Z" fill="#ff2929"/><circle cx="440" cy="108" r="10" fill="#07172e"/>
+<path d="M426 158c-62 22-85 36-68 53 13 13 65 18 42 40-17 17-51 25-73 35" fill="none" stroke="#ffbd16" stroke-width="10" stroke-linecap="round"/>
+<g stroke="#fff" stroke-width="7" stroke-linejoin="round">
+ <circle cx="166" cy="338" r="46" fill="#06101f"/><circle cx="350" cy="338" r="46" fill="#06101f"/>
+ <circle cx="166" cy="338" r="22" fill="#14365d"/><circle cx="350" cy="338" r="22" fill="#14365d"/>
+ <path d="m166 338 62-72 59 72h63l-51-87h-51l-82 87m62-72-18-34h-37" fill="none"/>
 </g>
-<path d="M229 235c-10-28 9-52 34-52 22 0 38 17 36 38l-12 28-31 8Z" fill="#101a2d" stroke="#fff" stroke-width="9"/>
-<path d="m247 253-45 25-28 47 39 12 34-35 46 16 29-22-43-43Z" fill="#e92335" stroke="#fff" stroke-width="8" stroke-linejoin="round"/>
-<path d="m280 276 42 16 28 42-20 13-39-30-32-7Z" fill="#111c31" stroke="#fff" stroke-width="8" stroke-linejoin="round"/>
-<path d="M126 408h260" stroke="#ff3045" stroke-width="12" stroke-linecap="round"/>
-<path d="M163 436h186" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".9"/>
-<circle cx="256" cy="212" r="18" fill="#fff" opacity=".95"/>
+<path d="m185 230 51-17 43 30-10 49-77 6-27-28Z" fill="#111b2d" stroke="#f5f7ff" stroke-width="7"/>
+<path d="m202 235 66 8 25 24-13 35-84-7-20-21Z" fill="url(#red)" stroke="#fff" stroke-width="5"/>
+<path d="M223 260c-8-26 10-46 32-46 20 0 34 15 31 35l-12 24-34 7Z" fill="#0a1222" stroke="#fff" stroke-width="7"/>
+<path d="m246 280 51 10 35 31-16 18-50-23-30 24-22-15Z" fill="#121d30" stroke="#fff" stroke-width="7"/>
+<path d="M70 402 Q250 352 442 402" fill="none" stroke="#f32835" stroke-width="12"/>
+<path d="M100 420 Q250 387 405 420" fill="none" stroke="#fff" stroke-width="5"/>
+<text x="256" y="463" text-anchor="middle" font-family="Arial,sans-serif" font-size="43" font-style="italic" font-weight="900" fill="#fff">TRACK <tspan fill="#ff202b">BIKER</tspan></text>
 </svg>
