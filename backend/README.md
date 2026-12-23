@@ -85,4 +85,4 @@ Image uploads are limited to 8 MiB; audio uploads to 15 MiB. Accepted types are 
 ## Important operational limits
 - The mobile chat UI supports text, image and recorded audio from restaurant/admin accounts; biker replies are text-only in the current client.
 - Push delivery depends on Firebase Admin credentials being configured on the live API service. The repository README currently records that `FIREBASE_SERVICE_ACCOUNT_JSON` is not present in Railway, so background push delivery must be verified after credentials are securely configured.
-- Access tokens are currently JWTs with a seven-day expiry; session persistence avoids repeated login during that validity window, but a refresh-token lifecycle is still required for uninterrupted long-term sessions.
+- Access tokens are JWTs with a seven-day expiry and refresh tokens rotate on use, remain hashed in the database, and expire after 90 days. The client stores both tokens in Android secure storage and refreshes an expired access token automatically.
