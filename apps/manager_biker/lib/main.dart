@@ -162,7 +162,10 @@ class _LoginPageState extends State<LoginPage>{
       if(invalid){await secureStore.delete(key:'track_session_token');await secureStore.delete(key:'track_refresh_token');api.token=null;api.refreshToken=null;api.user=null;if(mounted)setState(()=>hasSavedSession=false);}
       // For network/server interruptions, retain the secure tokens so the next retry
       // can resume the same account instead of forcing another password login.
-      if(mounted)setState(()=>{restoring=false,error:invalid?e.toString():'تعذر الاتصال بالخادم. احتفظنا بجلسة الدخول؛ أعد المحاولة عند عودة الاتصال.'});
+      if(mounted)setState(() {
+        restoring=false;
+        error=invalid?e.toString():'تعذر الاتصال بالخادم. احتفظنا بجلسة الدخول؛ أعد المحاولة عند عودة الاتصال.';
+      });
     }
   }
   Future<void> login() async {setState(()=>{busy=true,error=null});try{
