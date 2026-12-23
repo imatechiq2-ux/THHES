@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
@@ -65,6 +66,7 @@ class TrackApp extends StatelessWidget {
         title:appMode=='driver'?'Track Biker':'Track Manager',
         locale:locale,
         supportedLocales:const [Locale('ar'),Locale('en')],
+        localizationsDelegates:GlobalMaterialLocalizations.delegates,
         themeMode:mode,
         theme:ThemeData(
           useMaterial3:true,brightness:Brightness.light,
