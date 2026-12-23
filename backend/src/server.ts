@@ -267,7 +267,9 @@ io.on("connection",(socket)=>{const u=socket.data.user as Claims;socket.join(`us
 // represented as absolute timestamptz instants in PostgreSQL.
 setInterval(async()=>{
  try{
-  const expired=await pool.query("update biker_shifts set status='ended',actual_ended_at=coalesce(actual_ended_at,scheduled_end) where status in ('scheduled','awaiting_start','active','end_requested') and scheduled_end<=now() returning id,biker_user_id");\n  for(const shift of expired.rows){await pool.query("delete from live_biker_locations where biker_user_id=$1",[shift.biker_user_id]);await pool.query("update shift_end_requests set status='rejected',manager_note='انتهى وقت الشفت المجدول تلقائياً',decided_at=now() where shift_id=$1 and status='pending'",[shift.id]);io.to(`user:${shift.biker_user_id}`).emit('shift:expired',{shiftId:shift.id});}\n  const due=await pool.query("update biker_shifts set status='awaiting_start' where status='scheduled' and scheduled_start<=now() and scheduled_end>now() returning id,biker_user_id");
+  const expired=await pool.query("update biker_shifts set status='ended',actual_ended_at=coalesce(actual_ended_at,scheduled_end) where status in ('scheduled','awaiting_start','active','end_requested') and scheduled_end<=now() returning id,biker_user_id");
+  for(const shift of expired.rows){await pool.query("delete from live_biker_locations where biker_user_id=$1",[shift.biker_user_id]);await pool.query("update shift_end_requests set status='rejected',manager_note='انتهى وقت الشفت المجدول تلقائياً',decided_at=now() where shift_id=$1 and status='pending'",[shift.id]);io.to(`user:${shift.biker_user_id}`).emit('shift:expired',{shiftId:shift.id});}
+  const due=await pool.query("update biker_shifts set status='awaiting_start' where status='scheduled' and scheduled_start<=now() and scheduled_end>now() returning id,biker_user_id");
   for(const shift of due.rows){
    await notifyUser(shift.biker_user_id,"بدأ وقت شفتك","حان موعد شفتك في زاد فود. افتح التطبيق واضغط بدء الشفت لتفعيل GPS.",{type:"shift_started_time",shiftId:shift.id});
    io.to(`user:${shift.biker_user_id}`).emit("shift:due",{shiftId:shift.id});
