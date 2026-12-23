@@ -5,10 +5,10 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
-import 'package:socket_io_client/socket_io_client.dart' as io;
+import 'package:socket_io_client/socket_io_client.dart' as io;\nimport 'package:timezone/data/latest.dart' as tzdata;\nimport 'package:timezone/timezone.dart' as tz;\n\nfinal baghdad = tz.getLocation('Asia/Baghdad');\nDateTime baghdadNow() => tz.TZDateTime.now(baghdad);\nString baghdadDisplay(String value) => tz.TZDateTime.from(DateTime.parse(value), baghdad).toString().substring(0,16);
 
 const apiBase = String.fromEnvironment('ZADFOOD_API', defaultValue: 'https://thhes-production.up.railway.app');
-void main() => runApp(const ZadFoodApp());
+void main() { tzdata.initializeTimeZones(); runApp(const ZadFoodApp()); }
 
 class ZadFoodApp extends StatelessWidget {
   const ZadFoodApp({super.key});
@@ -70,14 +70,14 @@ class _ManagerPageState extends State<ManagerPage>{
   Future<void> addShift()async{
     if(bikers.isEmpty){setState(()=>error='أضف سائقاً أولاً');return;}
     String bikerId=bikers.first['id'].toString();
-    DateTime start=DateTime.now().add(const Duration(hours:1)),end=DateTime.now().add(const Duration(hours:13));
+    DateTime start=baghdadNow().add(const Duration(hours:1)),end=baghdadNow().add(const Duration(hours:13));
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh)=>AlertDialog(title:const Text('جدولة شفت'),content:Column(mainAxisSize:MainAxisSize.min,children:[
       DropdownButtonFormField<String>(value:bikerId,decoration:const InputDecoration(labelText:'السائق'),items:bikers.map((b)=>DropdownMenuItem(value:b['id'].toString(),child:Text(b['full_name']))).toList(),onChanged:(v)=>refresh(()=>bikerId=v??bikerId)),
       ListTile(title:const Text('بداية الشفت'),subtitle:Text(start.toLocal().toString().substring(0,16)),onTap:()async{final d=await showDatePicker(context:ctx,initialDate:start,firstDate:DateTime.now().subtract(const Duration(days:1)),lastDate:DateTime.now().add(const Duration(days:365)));if(d!=null){final t=await showTimePicker(context:ctx,initialTime:TimeOfDay.fromDateTime(start));if(t!=null)refresh(()=>start=DateTime(d.year,d.month,d.day,t.hour,t.minute));}}),
       ListTile(title:const Text('نهاية الشفت'),subtitle:Text(end.toLocal().toString().substring(0,16)),onTap:()async{final d=await showDatePicker(context:ctx,initialDate:end,firstDate:DateTime.now().subtract(const Duration(days:1)),lastDate:DateTime.now().add(const Duration(days:365)));if(d!=null){final t=await showTimePicker(context:ctx,initialTime:TimeOfDay.fromDateTime(end));if(t!=null)refresh(()=>end=DateTime(d.year,d.month,d.day,t.hour,t.minute));}}),
       const Text('يُحسب الوقت حسب توقيت بغداد على جهازك.'),
     ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('حفظ الشفت'))])));
-    if(ok==true){try{await api.request('POST','/v1/restaurant/shifts',body:{'bikerUserId':bikerId,'startsAt':start.toUtc().toIso8601String(),'endsAt':end.toUtc().toIso8601String()});await load();}catch(e){setState(()=>error=e.toString());}}
+    if(ok==true){try{await api.request('POST','/v1/restaurant/shifts',body:{'bikerUserId':bikerId,'startsAt':tz.TZDateTime(baghdad,start.year,start.month,start.day,start.hour,start.minute).toUtc().toIso8601String(),'endsAt':tz.TZDateTime(baghdad,end.year,end.month,end.day,end.hour,end.minute).toUtc().toIso8601String()});await load();}catch(e){setState(()=>error=e.toString());}}
   }
   Future<void> decide(String id,bool approve)async{try{await api.request('POST','/v1/restaurant/shift-end-requests/$id/decision',body:{'decision':approve?'approve':'reject'});await load();}catch(e){setState(()=>error=e.toString());}}
   @override void dispose(){timer?.cancel();socket?.dispose();super.dispose();}
@@ -90,7 +90,7 @@ class _ManagerPageState extends State<ManagerPage>{
     Expanded(flex:2,child:ListView(children:[
       const ListTile(title:Text('السائقون المباشرون',style:TextStyle(fontWeight:FontWeight.bold))),
       ...points.map((p)=>ListTile(leading:const Icon(Icons.delivery_dining),title:Text('${p['biker_name']}'),subtitle:Text('${p['movement_state']=='stopped'?'متوقف':'يتحرك'} • ${p['speed_kmh']??'—'} كم/س'),trailing:Text(p['recorded_at'].toString().substring(11,16)))),
-      ...shifts.take(12).map((sh)=>ListTile(leading:const Icon(Icons.schedule),title:Text(sh['biker_name']??'سائق'),subtitle:Text('${DateTime.parse(sh['scheduled_start']).toLocal()} — ${DateTime.parse(sh['scheduled_end']).toLocal()}'),trailing:Text(sh['status']))),const Divider(),const ListTile(title:Text('طلبات إنهاء الشفت',style:TextStyle(fontWeight:FontWeight.bold))),
+      ...shifts.take(12).map((sh)=>ListTile(leading:const Icon(Icons.schedule),title:Text(sh['biker_name']??'سائق'),subtitle:Text('${baghdadDisplay(sh['scheduled_start'])} — ${baghdadDisplay(sh['scheduled_end'])}'),trailing:Text(sh['status']))),const Divider(),const ListTile(title:Text('طلبات إنهاء الشفت',style:TextStyle(fontWeight:FontWeight.bold))),
       ...requests.map((r)=>ListTile(title:Text(r['biker_name']??'سائق'),subtitle:Text(r['biker_note']??'طلب إنهاء الشفت'),trailing:Wrap(children:[IconButton(onPressed:()=>decide(r['id'],true),icon:const Icon(Icons.check,color:Colors.green)),IconButton(onPressed:()=>decide(r['id'],false),icon:const Icon(Icons.close,color:Colors.red))]))),
     ])),
   ]));}
@@ -113,7 +113,7 @@ class _BikerPageState extends State<BikerPage>{
   @override void dispose(){gps?.cancel();super.dispose();}
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('شفت السائق')),body:Center(child:Padding(padding:const EdgeInsets.all(24),child:shift==null?Text(message.isEmpty?'لا يوجد شفت حالي.':message):Column(mainAxisSize:MainAxisSize.min,children:[
     const Icon(Icons.schedule,size:64,color:Color(0xff176b4d)),Text(shift!['restaurant_name']??'مطعمي',style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
-    Text('من ${shift!['scheduled_start']} إلى ${shift!['scheduled_end']}',textAlign:TextAlign.center),const SizedBox(height:20),
+    Text('من ${baghdadDisplay(shift!['scheduled_start'])} إلى ${baghdadDisplay(shift!['scheduled_end'])}',textAlign:TextAlign.center),const SizedBox(height:20),
     Text('الحالة: ${shift!['status']}'),if(message.isNotEmpty)Text(message),
     const SizedBox(height:18),
     if(shift!['status']=='scheduled'||shift!['status']=='awaiting_start')FilledButton(onPressed:start,child:const Text('بدء الشفت والتتبع')),
