@@ -213,7 +213,7 @@ app.post("/v1/restaurant/bikers",auth,roles("restaurant"),async(req:any,res)=>{
 });
 app.get("/v1/restaurant/bikers",auth,roles("restaurant"),async(req:any,res)=>{
  const restaurantId=await restaurantForOwner(req.user.sub); if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
- const q=await pool.query("select u.id,u.full_name,u.phone_e164,rb.active,lp.latitude,lp.longitude,lp.speed_kmh,lp.movement_state,lp.recorded_at from restaurant_bikers rb join users u on u.id=rb.biker_user_id left join live_biker_locations lp on lp.biker_user_id=u.id and lp.restaurant_id=rb.restaurant_id where rb.restaurant_id=$1 order by u.full_name",[restaurantId]);
+ const q=await pool.query("select u.id,u.full_name,u.phone_e164,rb.active,p.photo_url,lp.latitude,lp.longitude,lp.speed_kmh,lp.movement_state,lp.recorded_at from restaurant_bikers rb join users u on u.id=rb.biker_user_id left join biker_profiles p on p.user_id=u.id left join live_biker_locations lp on lp.biker_user_id=u.id and lp.restaurant_id=rb.restaurant_id where rb.restaurant_id=$1 order by u.full_name",[restaurantId]);
  res.json({bikers:q.rows});
 });
 app.post("/v1/restaurant/shifts",auth,roles("restaurant"),async(req:any,res)=>{
@@ -375,7 +375,7 @@ app.get("/v1/restaurant/alerts",auth,roles("restaurant"),async(req:any,res)=>{
 });
 app.get("/v1/restaurant/live-locations",auth,roles("restaurant"),async(req:any,res)=>{
  const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
- const q=await pool.query("select l.*,u.full_name as biker_name from live_biker_locations l join users u on u.id=l.biker_user_id join biker_shifts s on s.id=l.shift_id where l.restaurant_id=$1 and s.status in ('active','end_requested') order by l.recorded_at desc",[restaurantId]);
+ const q=await pool.query("select l.*,u.full_name as biker_name,p.photo_url from live_biker_locations l join users u on u.id=l.biker_user_id left join biker_profiles p on p.user_id=u.id join biker_shifts s on s.id=l.shift_id where l.restaurant_id=$1 and s.status in ('active','end_requested') order by l.recorded_at desc",[restaurantId]);
  res.json({locations:q.rows});
 });
 
