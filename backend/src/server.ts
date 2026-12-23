@@ -287,7 +287,6 @@ app.post("/v1/biker/location",auth,roles("biker"),async(req:any,res)=>{
  if(!shift.rowCount)return res.status(403).json({error:"no_active_shift"});
  const d=parsed.data;const state=(d.speedKmh??0)<2?"stopped":"moving";
  const q=await pool.query("insert into live_biker_locations(biker_user_id,restaurant_id,shift_id,latitude,longitude,speed_kmh,heading,accuracy_m,movement_state,recorded_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,now()) on conflict(biker_user_id) do update set restaurant_id=excluded.restaurant_id,shift_id=excluded.shift_id,latitude=excluded.latitude,longitude=excluded.longitude,speed_kmh=excluded.speed_kmh,heading=excluded.heading,accuracy_m=excluded.accuracy_m,movement_state=excluded.movement_state,recorded_at=now() returning *",[req.user.sub,shift.rows[0].restaurant_id,shift.rows[0].id,d.latitude,d.longitude,d.speedKmh??null,d.heading??null,d.accuracyM??null,state]);
- await pool.query("insert into biker_activity_log(restaurant_id,biker_user_id,event_type,details) values($1,$2,'location_update',jsonb_build_object('latitude',$3,'longitude',$4,'accuracy_m',$5))",[shift.rows[0].restaurant_id,req.user.sub,d.latitude,d.longitude,d.accuracyM??null]);
  const location={...q.rows[0],biker_name:shift.rows[0].full_name,full_name:shift.rows[0].full_name};
  io.to("restaurant:"+shift.rows[0].restaurant_id).emit("biker:location",location);
  res.json({location});
