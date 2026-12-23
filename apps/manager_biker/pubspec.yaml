@@ -1,5 +1,5 @@
-name: zadfood_customer
-description: ZADFOOD customer Android application.
+name: zadfood_manager_biker
+description: Unified ZadFood restaurant manager and courier tracking app.
 publish_to: 'none'
 version: 1.0.0+1
 environment:
@@ -8,12 +8,15 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
-  firebase_core: ^3.15.2
-  firebase_messaging: ^15.2.10
   http: ^1.2.2
   socket_io_client: ^3.0.2
   geolocator: ^13.0.2
-  flutter_local_notifications: ^18.0.1
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+  intl: ^0.19.0
+  timezone: ^0.10.1
+  firebase_core: ^3.15.2
+  firebase_messaging: ^15.2.10
 dev_dependencies:
   flutter_test:
     sdk: flutter

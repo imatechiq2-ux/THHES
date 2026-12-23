@@ -1,21 +1,18 @@
-# Firebase Android registration
+# Firebase setup — ZadFood Manager & Biker
 
 Firebase project: `zadfood-f3334`
 
-Three independent Android applications are registered:
+The unified Android app reuses the existing Firebase Android registration:
+- Application ID: `com.zadfood.biker`
+- Config file used by CI: `apps/manager_biker/firebase/google-services.json`
 
-| App | Android applicationId |
-|---|---|
-| Customer | `com.zadfood.customer` |
-| Biker | `com.zadfood.biker` |
-| Restaurant | `com.zadfood.restaurant` |
+The GitHub Actions workflow copies this configuration into the generated Android project and enables the Google Services Gradle plugin.
 
-Place each downloaded Firebase configuration file at:
+## Push notifications
+The client initializes Firebase Messaging and registers its FCM device token with the API. For the backend to send push notifications, add the Firebase Admin SDK service-account JSON as the Railway API service variable:
 
-- Customer: `apps/customer/android/app/google-services.json`
-- Biker: `apps/biker/android/app/google-services.json`
-- Restaurant: `apps/restaurant/android/app/google-services.json`
+`FIREBASE_SERVICE_ACCOUNT_JSON`
 
-Do not place one app's configuration in another app's Android directory. Generate the native Android folders with Flutter before copying the files.
+Do not commit the service-account JSON or private key to GitHub. The existing `google-services.json` is a client configuration file; it is not the Firebase Admin service account.
 
-Firebase registrations are complete. Flutter project scaffolds are present, but native Android projects and runtime Firebase initialization still need to be generated/configured and tested. Never commit private service-account credentials or signing keys.
+The old separate customer, biker and restaurant app scaffolds have been replaced by the single manager/biker app. The old Firebase app registrations are left untouched in Firebase Console.
