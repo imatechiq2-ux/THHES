@@ -132,7 +132,7 @@ class _ManagerPageState extends State<ManagerPage>{
 class BikerPage extends StatefulWidget {const BikerPage({super.key});@override State<BikerPage> createState()=>_BikerPageState();}
 class _BikerPageState extends State<BikerPage>{
   Map<String,dynamic>? shift;StreamSubscription<Position>? gps;io.Socket? socket;String message='';bool busy=false;
-  @override void initState(){super.initState();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('shift:end_decision',(data){if(data is Map&&data['decision']=='approved'){gps?.cancel();}loadShift();});socket!.on('shift:due',(_)=>loadShift());loadShift();}
+  @override void initState(){super.initState();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('shift:end_decision',(data){if(data is Map&&data['decision']=='approved'){gps?.cancel();}loadShift();});socket!.on('shift:due',(_)=>loadShift());socket!.on('shift:expired',(_){gps?.cancel();gps=null;loadShift();});loadShift();}
   Future<void> loadShift()async{try{final d=await api.request('GET','/v1/biker/shift');if(mounted)setState(()=>shift=d['shift']);if(d['shift']!=null&&['active','end_requested'].contains(d['shift']['status'])&&gps==null){await beginGps();}}catch(e){if(mounted)setState(()=>message=e.toString());}}
   Future<void> start()async{if(shift==null)return;try{await api.request('POST','/v1/biker/shifts/${shift!['id']}/start');await loadShift();}catch(e){if(mounted)setState(()=>message=e.toString());}}
   Future<void> beginGps()async{
