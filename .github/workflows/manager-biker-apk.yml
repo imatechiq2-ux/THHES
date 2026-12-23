@@ -143,7 +143,7 @@ jobs:
           import re
           gradle = Path("android/app/build.gradle.kts")
           text = gradle.read_text()
-          android_open = re.search(r'android\\s*\\{', text)
+          android_open = re.search(r'android\s*\{', text)
           if not android_open:
               raise SystemExit("android block not found")
           signing = """
@@ -160,17 +160,17 @@ jobs:
               pos = android_open.end()
               text = text[:pos] + signing + text[pos:]
           text, count = re.subn(
-              r'signingConfig\\s*=\\s*signingConfigs\\.getByName\\("debug"\\)',
+              r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
               'signingConfig = signingConfigs.getByName("release")',
               text
           )
           if count == 0:
               # Handle generated templates that do not specify a debug signingConfig.
-              release_block = re.search(r'buildTypes\\s*\\{\\s*release\\s*\\{', text)
+              release_block = re.search(r'buildTypes\s*\{\s*release\s*\{', text)
               if not release_block:
                   raise SystemExit("release buildType block not found")
               pos = release_block.end()
-              text = text[:pos] + '\\n            signingConfig = signingConfigs.getByName("release")' + text[pos:]
+              text = text[:pos] + '\n            signingConfig = signingConfigs.getByName("release")' + text[pos:]
           gradle.write_text(text)
           PY
       - name: Render Track Biker launcher icon
