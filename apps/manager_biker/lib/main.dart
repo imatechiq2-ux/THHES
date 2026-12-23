@@ -44,11 +44,11 @@ Future<void> main() async {
   final body=message.notification?.body??'لديك تحديث جديد';
   localNotifications.show(message.hashCode,title,body,NotificationDetails(android:AndroidNotificationDetails(alertChannel.id,alertChannel.name,channelDescription:alertChannel.description,importance:Importance.max,priority:Priority.high,playSound:true)));
  });
- runApp(const ZadFoodApp());
+ runApp(const TrackApp());
 }
 
-class ZadFoodApp extends StatelessWidget {
-  const ZadFoodApp({super.key});
+class TrackApp extends StatelessWidget {
+  const TrackApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false, title: appMode=='driver'?'Track Biker':'Track Manager',
