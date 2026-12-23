@@ -20,3 +20,59 @@ CREATE TABLE biker_locations(id bigserial PRIMARY KEY,order_id uuid NOT NULL REF
 CREATE INDEX biker_locations_order_time_idx ON biker_locations(order_id,recorded_at DESC);
 CREATE TABLE device_tokens(id bigserial PRIMARY KEY,user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,token text NOT NULL UNIQUE,platform text NOT NULL CHECK(platform IN ('android','ios')),enabled boolean NOT NULL DEFAULT true,created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE printer_settings(restaurant_id uuid PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,connection_type text NOT NULL CHECK(connection_type IN ('bluetooth','network')),device_address text,auto_print_new_order boolean NOT NULL DEFAULT false);
+
+
+-- Restaurant-owned courier tracking and shift management (additive schema).
+CREATE TABLE IF NOT EXISTS restaurant_bikers (
+  restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  biker_user_id uuid NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (restaurant_id, biker_user_id)
+);
+CREATE INDEX IF NOT EXISTS restaurant_bikers_restaurant_idx ON restaurant_bikers(restaurant_id, active);
+
+CREATE TABLE IF NOT EXISTS biker_shifts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  scheduled_start timestamptz NOT NULL,
+  scheduled_end timestamptz NOT NULL,
+  status text NOT NULL DEFAULT 'scheduled'
+    CHECK (status IN ('scheduled','awaiting_start','active','end_requested','ended','cancelled')),
+  actual_started_at timestamptz,
+  actual_ended_at timestamptz,
+  created_by uuid NOT NULL REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (scheduled_end > scheduled_start)
+);
+CREATE INDEX IF NOT EXISTS biker_shifts_restaurant_time_idx ON biker_shifts(restaurant_id, scheduled_start DESC);
+CREATE INDEX IF NOT EXISTS biker_shifts_biker_time_idx ON biker_shifts(biker_user_id, scheduled_start DESC);
+
+CREATE TABLE IF NOT EXISTS shift_end_requests (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  shift_id uuid NOT NULL REFERENCES biker_shifts(id) ON DELETE CASCADE,
+  restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  biker_note text,
+  manager_note text,
+  requested_at timestamptz NOT NULL DEFAULT now(),
+  decided_at timestamptz,
+  decided_by uuid REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS shift_end_requests_restaurant_idx ON shift_end_requests(restaurant_id, status, requested_at DESC);
+
+CREATE TABLE IF NOT EXISTS live_biker_locations (
+  biker_user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  shift_id uuid NOT NULL REFERENCES biker_shifts(id) ON DELETE CASCADE,
+  latitude numeric(10,7) NOT NULL CHECK(latitude BETWEEN -90 AND 90),
+  longitude numeric(10,7) NOT NULL CHECK(longitude BETWEEN -180 AND 180),
+  speed_kmh numeric(6,2) CHECK(speed_kmh IS NULL OR speed_kmh BETWEEN 0 AND 300),
+  heading numeric(6,2),
+  accuracy_m numeric(7,2),
+  movement_state text NOT NULL DEFAULT 'moving' CHECK(movement_state IN ('moving','stopped','unknown')),
+  recorded_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS live_biker_locations_restaurant_idx ON live_biker_locations(restaurant_id, recorded_at DESC);
