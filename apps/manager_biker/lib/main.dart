@@ -345,8 +345,8 @@ Widget _adminStat(String title,String value,IconData icon)=>Container(padding:co
 class ManagerPage extends StatefulWidget {const ManagerPage({super.key});@override State<ManagerPage> createState()=>_ManagerPageState();}
 class _ManagerPageState extends State<ManagerPage>{
   List<Map<String,dynamic>> locations=[];List<Map<String,dynamic>> requests=[];List<Map<String,dynamic>> bikers=[];List<Map<String,dynamic>> shifts=[];List<Map<String,dynamic>> alerts=[];List<Map<String,dynamic>> reports=[];Timer? timer;io.Socket? socket;String? error;
-  @override void initState(){super.initState();load();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:location',(data){if(data is Map){final incoming=Map<String,dynamic>.from(data);Map<String,dynamic>? biker;for(final item in bikers){if(item['id']==incoming['biker_user_id']){biker=item;break;}}final name=(incoming['biker_name']??incoming['full_name']??biker?['full_name']??'سائق').toString();incoming['biker_name']=name.isEmpty?'سائق':name;if(mounted)setState(()=>locations=[...locations.where((x)=>x['biker_user_id']!=incoming['biker_user_id']),incoming]);}else{load();}});socket!.on('shift:end_request',(_)=>load());timer=Timer.periodic(const Duration(seconds:15),(_)=>load());}
-  Future<void> load()async{try{final a=await api.request('GET','/v1/restaurant/live-locations');final b=await api.request('GET','/v1/restaurant/shift-end-requests');final c=await api.request('GET','/v1/restaurant/bikers');final d=await api.request('GET','/v1/restaurant/shifts');final e=await api.request('GET','/v1/restaurant/alerts');final f=await api.request('GET','/v1/restaurant/reports/shifts');if(mounted)setState(()=>{locations=List<Map<String,dynamic>>.from(a['locations']),requests=List<Map<String,dynamic>>.from(b['requests']),bikers=List<Map<String,dynamic>>.from(c['bikers']),shifts=List<Map<String,dynamic>>.from(d['shifts']),alerts=List<Map<String,dynamic>>.from(e['alerts']),reports=List<Map<String,dynamic>>.from(f['reports']),error=null});}catch(e){if(mounted)setState(()=>error=e.toString());}}
+  @override void initState(){super.initState();load();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:location',(data){if(data is Map){final incoming=Map<String,dynamic>.from(data);Map<String,dynamic>? biker;for(final item in bikers){if(item['id']==incoming['biker_user_id']){biker=item;break;}}final name=(incoming['biker_name']??incoming['full_name']??biker?['full_name']??'سائق').toString();incoming['biker_name']=name.isEmpty?'سائق':name;incoming['photo_url']??=biker?['photo_url'];if(mounted)setState(()=>locations=[...locations.where((x)=>x['biker_user_id']!=incoming['biker_user_id']),incoming]);}else{load();}});socket!.on('shift:end_request',(_)=>load());timer=Timer.periodic(const Duration(seconds:15),(_)=>load());}
+  Future<void> load()async{try{final a=await api.request('GET','/v1/restaurant/live-locations');final b=await api.request('GET','/v1/restaurant/shift-end-requests');final c=await api.request('GET','/v1/restaurant/bikers');final d=await api.request('GET','/v1/restaurant/shifts');final e=await api.request('GET','/v1/restaurant/alerts');final f=await api.request('GET','/v1/restaurant/reports/shifts');if(mounted)setState(()=>{locations=List<Map<String,dynamic>>.from(a['locations']).map((loc){final b=List<Map<String,dynamic>>.from(c['bikers']).where((x)=>x['id']==loc['biker_user_id']).firstOrNull;return {...loc,'photo_url':loc['photo_url']??b?['photo_url']};}).toList(),requests=List<Map<String,dynamic>>.from(b['requests']),bikers=List<Map<String,dynamic>>.from(c['bikers']),shifts=List<Map<String,dynamic>>.from(d['shifts']),alerts=List<Map<String,dynamic>>.from(e['alerts']),reports=List<Map<String,dynamic>>.from(f['reports']),error=null});}catch(e){if(mounted)setState(()=>error=e.toString());}}
 
   Future<void> startChat(Map<String,dynamic> biker)async{
     try{
@@ -446,50 +446,156 @@ class _ManagerPageState extends State<ManagerPage>{
   @override void dispose(){timer?.cancel();socket?.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     final points=locations.where((x)=>x['latitude']!=null&&x['longitude']!=null).toList();
-    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff082b55),foregroundColor:Colors.white,title:const Text('Track Manager • المطعم',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ChatInboxPage())),tooltip:'المحادثات',icon:const Icon(Icons.chat_bubble_outline)),IconButton(onPressed:()=>showChangePasswordDialog(context),tooltip:'تغيير كلمة المرور',icon:const Icon(Icons.lock_reset_rounded)),IconButton(onPressed:()=>showAppSettings(context),tooltip:'الإعدادات',icon:const Icon(Icons.settings)),IconButton(onPressed:checkWeather,tooltip:'فحص الطقس المباشر',icon:const Icon(Icons.cloud_outlined)),IconButton(onPressed:addBiker,tooltip:'إضافة سائق',icon:const Icon(Icons.person_add_alt_1_rounded)),IconButton(onPressed:addShift,tooltip:'جدولة شفت',icon:const Icon(Icons.add_alarm_rounded))]),
-      body:ListView(padding:const EdgeInsets.all(14),children:[
-        Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff0b3d2e),Color(0xff176b4d)]),borderRadius:BorderRadius.circular(20)),child:Row(children:[const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('مساحة عملك',style:TextStyle(color:Colors.white70)),SizedBox(height:5),Text('إدارة المطعم',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.bold)),Text('إدارة ومراقبة السائقين مباشرة',style:TextStyle(color:Colors.white70))])),Container(width:54,height:54,decoration:BoxDecoration(color:Colors.white.withOpacity(.15),borderRadius:BorderRadius.circular(16)),child:const Icon(Icons.storefront_rounded,color:Color(0xffffd36a),size:30))])),
-        const SizedBox(height:12),Row(children:[Expanded(child:_managerStat('سائقون على الخريطة','${points.length}',Icons.delivery_dining_rounded)),const SizedBox(width:8),Expanded(child:_managerStat('طلبات إنهاء الشفت','${requests.length}',Icons.assignment_turned_in_rounded)),const SizedBox(width:8),Expanded(child:_managerStat('الشفتات','${shifts.length}',Icons.schedule_rounded))]),
-        if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,style:const TextStyle(color:Colors.red))),
-        const SizedBox(height:16),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('التتبع المباشر',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),TextButton.icon(onPressed:load,icon:const Icon(Icons.refresh),label:const Text('تحديث'))]),
-        ClipRRect(borderRadius:BorderRadius.circular(18),child:SizedBox(height:250,child:FlutterMap(options:MapOptions(initialCenter:const LatLng(33.3152,44.3661),initialZoom:11),children:[
-          TileLayer(urlTemplate:'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}?access_token=$mapboxAccessToken',userAgentPackageName:'com.track_biker.managerbiker'),
-          MarkerLayer(
-            markers: points.map((p) => Marker(
-              point: LatLng(
-                double.parse(p['latitude'].toString()),
-                double.parse(p['longitude'].toString()),
+    final center=points.isNotEmpty
+      ? LatLng(double.parse(points.first['latitude'].toString()),double.parse(points.first['longitude'].toString()))
+      : const LatLng(33.3152,44.3661);
+    final mapTiles=mapboxAccessToken.isNotEmpty
+      ? 'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}?access_token=$mapboxAccessToken'
+      : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    Widget avatar(Map<String,dynamic> data,{double radius=24}) {
+      final raw=(data['photo_url']??'').toString();
+      final url=raw.startsWith('https://')?raw:null;
+      return CircleAvatar(
+        radius:radius,
+        backgroundColor:const Color(0xffe5f2eb),
+        backgroundImage:url==null?null:NetworkImage(url),
+        child:url==null?const Icon(Icons.delivery_dining_rounded,color:Color(0xff176b4d)):null,
+      );
+    }
+    return Scaffold(
+      backgroundColor:const Color(0xfff3f7f4),
+      appBar:AppBar(
+        backgroundColor:const Color(0xff082b55),foregroundColor:Colors.white,
+        title:const Text('Track Manager • المطعم',style:TextStyle(fontWeight:FontWeight.bold)),
+        actions:[
+          IconButton(onPressed:load,tooltip:'تحديث البيانات',icon:const Icon(Icons.refresh)),
+          PopupMenuButton<String>(
+            onSelected:(v){
+              if(v=='chat')Navigator.push(context,MaterialPageRoute(builder:(_)=>const ChatInboxPage()));
+              if(v=='password')showChangePasswordDialog(context);
+              if(v=='settings')showAppSettings(context);
+              if(v=='weather')checkWeather();
+              if(v=='biker')addBiker();
+              if(v=='shift')addShift();
+            },
+            itemBuilder:(_)=>const [
+              PopupMenuItem(value:'chat',child:Text('المحادثات')),
+              PopupMenuItem(value:'password',child:Text('تغيير كلمة المرور')),
+              PopupMenuItem(value:'settings',child:Text('الإعدادات')),
+              PopupMenuItem(value:'weather',child:Text('الطقس')),
+              PopupMenuItem(value:'biker',child:Text('إضافة سائق')),
+              PopupMenuItem(value:'shift',child:Text('جدولة شفت')),
+            ],
+          ),
+        ],
+      ),
+      body:RefreshIndicator(
+        onRefresh:load,
+        child:ListView(
+          padding:const EdgeInsets.fromLTRB(16,14,16,28),
+          children:[
+            Container(
+              padding:const EdgeInsets.all(20),
+              decoration:BoxDecoration(
+                gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xff0b3d2e),Color(0xff176b4d)]),
+                borderRadius:BorderRadius.circular(24),
+                boxShadow:const [BoxShadow(color:Color(0x220b3d2e),blurRadius:18,offset:Offset(0,8))],
               ),
-              width: 130,
-              height: 55,
-              child: Column(
-                children: [
-                  const Icon(Icons.motorcycle_rounded, color: Color(0xff176b4d), size: 28),
-                  Container(
-                    decoration: const BoxDecoration(color: Colors.white),
-                    padding: const EdgeInsets.all(3),
-                    child: Text((p['biker_name']??p['full_name']??'سائق').toString()),
+              child:Row(children:[
+                const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Text('مساحة عملك',style:TextStyle(color:Colors.white70,fontSize:13)),
+                  SizedBox(height:7),
+                  Text('إدارة المطعم',style:TextStyle(color:Colors.white,fontSize:25,fontWeight:FontWeight.w900)),
+                  SizedBox(height:5),
+                  Text('تابع حركة السائقين وحالة الشفتات مباشرة',style:TextStyle(color:Colors.white70,fontSize:13)),
+                ])),
+                Container(width:62,height:62,decoration:BoxDecoration(color:Colors.white.withOpacity(.15),borderRadius:BorderRadius.circular(19)),child:const Icon(Icons.storefront_rounded,color:Color(0xffffd36a),size:34)),
+              ]),
+            ),
+            const SizedBox(height:14),
+            Row(children:[
+              Expanded(child:_managerStat('سائقون على الخريطة','${points.length}',Icons.delivery_dining_rounded)),
+              const SizedBox(width:8),
+              Expanded(child:_managerStat('طلبات إنهاء الشفت','${requests.length}',Icons.assignment_turned_in_rounded)),
+              const SizedBox(width:8),
+              Expanded(child:_managerStat('الشفتات','${shifts.length}',Icons.schedule_rounded)),
+            ]),
+            if(error!=null)Container(margin:const EdgeInsets.only(top:10),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:const Color(0xffffeeee),borderRadius:BorderRadius.circular(12)),child:Text(error!,style:const TextStyle(color:Colors.red))),
+            const SizedBox(height:22),
+            Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+              const Text('التتبع المباشر',style:TextStyle(fontSize:21,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
+              TextButton.icon(onPressed:load,icon:const Icon(Icons.refresh),label:const Text('تحديث')),
+            ]),
+            Container(
+              height:330,
+              clipBehavior:Clip.antiAlias,
+              decoration:BoxDecoration(color:const Color(0xffe5ece8),borderRadius:BorderRadius.circular(22),border:Border.all(color:const Color(0xffdce7e0))),
+              child:FlutterMap(
+                options:MapOptions(initialCenter:center,initialZoom:points.isEmpty?11:14,interactionOptions:const InteractionOptions(flags:InteractiveFlag.all)),
+                children:[
+                  TileLayer(
+                    urlTemplate:mapTiles,
+                    userAgentPackageName:'com.track_biker.managerbiker',
+                    maxZoom:19,
                   ),
+                  MarkerLayer(markers:points.map((p){
+                    final point=LatLng(double.parse(p['latitude'].toString()),double.parse(p['longitude'].toString()));
+                    return Marker(point:point,width:116,height:82,child:Column(mainAxisSize:MainAxisSize.min,children:[
+                      Container(padding:const EdgeInsets.all(2),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(30),border:Border.all(color:const Color(0xff176b4d),width:2),boxShadow:const [BoxShadow(color:Color(0x33000000),blurRadius:5)]),child:avatar(p,radius:19)),
+                      const SizedBox(height:3),
+                      Container(padding:const EdgeInsets.symmetric(horizontal:7,vertical:3),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(8),boxShadow:const [BoxShadow(color:Color(0x22000000),blurRadius:4)]),child:Text((p['biker_name']??p['full_name']??'سائق').toString(),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w800))),
+                    ]));
+                  }).toList()),
+                  RichAttributionWidget(attributions:[TextSourceAttribution(mapboxAccessToken.isNotEmpty?'© Mapbox © OpenStreetMap':'© OpenStreetMap',onTap:()=>{} )]),
                 ],
               ),
-            )).toList(),
-          ),
-        ]))),
-        const SizedBox(height:16),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('السائقون المباشرون',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),Text('${points.length} متصل')]),
-        if(points.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(18),child:Text('لا توجد مواقع مباشرة حالياً.'))),
-        ...points.map((p)=>Card(color:Colors.white,elevation:0,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14),side:const BorderSide(color:Color(0xffe1eae4))),child:ListTile(leading:const CircleAvatar(backgroundColor:Color(0xffe7f2eb),child:Icon(Icons.delivery_dining,color:Color(0xff176b4d))),title:Text((p['biker_name']??p['full_name']??'سائق').toString(),style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text('${p['movement_state']=='stopped'?'سرعة منخفضة أو توقف محتمل':'يتحرك'} • ${p['speed_kmh']??'—'} كم/س • لا يُعد انخفاض السرعة دليلاً على تقصير'),trailing:Wrap(crossAxisAlignment:WrapCrossAlignment.center,spacing:2,children:[Text(p['recorded_at'].toString().substring(11,16)),IconButton(tooltip:'سجل نشاط السائق',onPressed:()=>showActivity(p['biker_user_id'].toString(),(p['biker_name']??'سائق').toString()),icon:const Icon(Icons.history,color:Color(0xff1769c2))),IconButton(tooltip:'إرسال تحذير صوتي',onPressed:()=>sendAlert({'id':p['biker_user_id'],'biker_name':p['biker_name']??p['full_name']??'سائق'}),icon:const Icon(Icons.notifications_active_outlined,color:Color(0xff1769c2))) ])))),
-        const SizedBox(height:14),const Text('محادثات السائقين',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff102f59))),
-        ...bikers.map((b)=>Card(color:Colors.white,child:ListTile(leading:const Icon(Icons.person,color:Color(0xff1769c2)),title:Text(b['full_name']??'سائق'),subtitle:const Text('مراسلة السائق'),trailing:IconButton(onPressed:()=>startChat(b),icon:const Icon(Icons.chat))),)),
-        const SizedBox(height:14),const Text('سجل التنبيهات المرسلة',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff102f59))),
-        ...alerts.take(8).map((a)=>Card(child:ListTile(leading:Icon(a['severity']=='urgent'?Icons.warning_rounded:Icons.notifications_active_rounded,color:a['severity']=='urgent'?Colors.red:Colors.orange),title:Text('${a['biker_name']}: ${a['title']}'),subtitle:Text(a['message']),trailing:Text(a['acknowledged_at']==null?'بانتظار الاطلاع':'تم الاطلاع')))),
-        const SizedBox(height:14),const Text('جدول الشفتات',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),
-        ...shifts.take(12).map((sh)=>Card(color:Colors.white,elevation:0,child:ListTile(leading:const Icon(Icons.event_available,color:Color(0xff176b4d)),title:Text(sh['biker_name']??'سائق'),subtitle:Text('${baghdadDisplay(sh['scheduled_start'])} — ${baghdadDisplay(sh['scheduled_end'])}'),trailing:Text(sh['status'])))),
-        const SizedBox(height:14),const Text('تقارير ساعات العمل',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),
-        ...reports.map((r)=>Card(color:Colors.white,child:ListTile(leading:const Icon(Icons.query_stats,color:Color(0xff1769c2)),title:Text(r['biker_name']??'سائق'),subtitle:Text('عدد الشفتات: ${r['shifts_count']} • ساعات العمل: ${r['worked_hours']}'),trailing:Text('منتهية: ${r['ended_shifts']}')))),
-        const SizedBox(height:12),const Text('طلبات إنهاء الشفت',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),
-        if(requests.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('لا توجد طلبات معلّقة.'))),
-        ...requests.map((r)=>Card(color:Colors.white,elevation:0,child:ListTile(title:Text(r['biker_name']??'سائق'),subtitle:Text(r['biker_note']??'طلب إنهاء الشفت'),trailing:Wrap(children:[IconButton(onPressed:()=>decide(r['id'],true),icon:const Icon(Icons.check_circle,color:Colors.green)),IconButton(onPressed:()=>decide(r['id'],false),icon:const Icon(Icons.cancel,color:Colors.red))])))),
-      ]));
+            ),
+            const Padding(padding:EdgeInsets.only(top:7),child:Text('تظهر أسماء الشوارع والطرق عند تحميل طبقة الخريطة. اضغط تحديث لإعادة جلب مواقع السائقين.',style:TextStyle(fontSize:11,color:Colors.black54))),
+            const SizedBox(height:20),
+            Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+              const Text('السائقون المباشرون',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
+              Text('${points.length} متصل',style:const TextStyle(color:Color(0xff176b4d),fontWeight:FontWeight.bold)),
+            ]),
+            if(points.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(18),child:Text('لا توجد مواقع مباشرة حالياً. تأكد من أن السائق بدأ الشفت وفعّل GPS.'))),
+            ...points.map((p)=>Card(
+              color:Colors.white,elevation:0,margin:const EdgeInsets.symmetric(vertical:6),
+              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:Color(0xffe1eae4))),
+              child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
+                avatar(p,radius:27),
+                const SizedBox(width:12),
+                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Text((p['biker_name']??p['full_name']??'سائق').toString(),style:const TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
+                  const SizedBox(height:4),
+                  Text('${p['movement_state']=='stopped'?'سرعة منخفضة أو توقف محتمل':'يتحرك'} • ${p['speed_kmh']??'—'} كم/س',style:const TextStyle(color:Colors.black54,fontSize:12)),
+                  Text('آخر تحديث: ${(p['recorded_at']??'').toString().length>=16?(p['recorded_at']).toString().substring(11,16):'—'}',style:const TextStyle(color:Colors.black45,fontSize:11)),
+                ])),
+                IconButton(tooltip:'سجل النشاط',onPressed:()=>showActivity(p['biker_user_id'].toString(),(p['biker_name']??'سائق').toString()),icon:const Icon(Icons.history,color:Color(0xff1769c2))),
+                IconButton(tooltip:'إرسال تنبيه',onPressed:()=>sendAlert({'id':p['biker_user_id'],'biker_name':p['biker_name']??p['full_name']??'السائق'}),icon:const Icon(Icons.notifications_active_outlined,color:Color(0xff1769c2))),
+              ])),
+            )),
+            const SizedBox(height:18),
+            const Text('السائقون',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
+            ...bikers.map((b)=>Card(color:Colors.white,child:ListTile(leading:avatar(b),title:Text(b['full_name']??'سائق'),subtitle:Text(b['active']==true?'حساب نشط':'مراسلة السائق'),trailing:IconButton(onPressed:()=>startChat(b),icon:const Icon(Icons.chat,color:Color(0xff1769c2)))))),
+            const SizedBox(height:18),
+            const Text('سجل التنبيهات',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
+            ...alerts.take(8).map((a)=>Card(child:ListTile(leading:Icon(a['severity']=='urgent'?Icons.warning_rounded:Icons.notifications_active_rounded,color:a['severity']=='urgent'?Colors.red:Colors.orange),title:Text('${a['biker_name']}: ${a['title']}'),subtitle:Text(a['message']),trailing:Text(a['acknowledged_at']==null?'بانتظار الاطلاع':'تم الاطلاع')))),
+            const SizedBox(height:18),
+            const Text('جدول الشفتات',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
+            ...shifts.take(12).map((sh)=>Card(color:Colors.white,elevation:0,child:ListTile(leading:const Icon(Icons.event_available,color:Color(0xff176b4d)),title:Text(sh['biker_name']??'سائق'),subtitle:Text('${baghdadDisplay(sh['scheduled_start'])} — ${baghdadDisplay(sh['scheduled_end'])}'),trailing:Text(sh['status'])))),
+            const SizedBox(height:18),
+            const Text('تقارير ساعات العمل',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
+            ...reports.map((r)=>Card(color:Colors.white,child:ListTile(leading:const Icon(Icons.query_stats,color:Color(0xff1769c2)),title:Text(r['biker_name']??'سائق'),subtitle:Text('عدد الشفتات: ${r['shifts_count']} • ساعات العمل: ${r['worked_hours']}'),trailing:Text('منتهية: ${r['ended_shifts']}')))),
+            const SizedBox(height:18),
+            const Text('طلبات إنهاء الشفت',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
+            if(requests.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('لا توجد طلبات معلّقة.'))),
+            ...requests.map((r)=>Card(color:Colors.white,elevation:0,child:ListTile(title:Text(r['biker_name']??'سائق'),subtitle:Text(r['biker_note']??'طلب إنهاء الشفت'),trailing:Wrap(children:[
+              IconButton(onPressed:()=>decide(r['id'],true),icon:const Icon(Icons.check_circle,color:Colors.green)),
+              IconButton(onPressed:()=>decide(r['id'],false),icon:const Icon(Icons.cancel,color:Colors.red)),
+            ])))),
+          ],
+        ),
+      ),
+    );
   }
 }
 Widget _managerStat(String title,String value,IconData icon)=>Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:13),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(15),border:Border.all(color:const Color(0xffdce8f7))),child:Column(children:[Icon(icon,color:const Color(0xff1769c2)),const SizedBox(height:5),Text(value,style:const TextStyle(fontSize:21,fontWeight:FontWeight.bold)),Text(title,textAlign:TextAlign.center,style:const TextStyle(fontSize:10,color:Colors.black54))]));
@@ -531,7 +637,7 @@ class _ChatPageState extends State<ChatPage>{
 class BikerPage extends StatefulWidget {const BikerPage({super.key});@override State<BikerPage> createState()=>_BikerPageState();}
 class _BikerPageState extends State<BikerPage>{
   Map<String,dynamic>? shift;Map<String,dynamic>? profile;List<Map<String,dynamic>> alerts=[];StreamSubscription<Position>? gps;io.Socket? socket;String message='';bool busy=false;DateTime? lastGpsSuccess;bool gpsConnected=false;Position? currentPosition;
-  @override void initState(){super.initState();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:alert',(data){if(data is Map){final alert=Map<String,dynamic>.from(data);if(mounted)setState(()=>alerts=[alert,...alerts]);SystemSound.play(SystemSoundType.alert);if(mounted)showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(alert['title']??'تنبيه من الإدارة'),content:Text(alert['message']??''),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('حسناً'))]));}});socket!.on('shift:end_decision',(data){if(data is Map&&data['decision']=='approved'){gps?.cancel();}loadProfile();loadShift();});socket!.on('shift:due',(_)=>loadShift());socket!.on('shift:expired',(_){gps?.cancel();gps=null;loadShift();});loadShift();}
+  @override void initState(){super.initState();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:alert',(data){if(data is Map){final alert=Map<String,dynamic>.from(data);if(mounted)setState(()=>alerts=[alert,...alerts]);SystemSound.play(SystemSoundType.alert);if(mounted)showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(alert['title']??'تنبيه من الإدارة'),content:Text(alert['message']??''),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('حسناً'))]));}});socket!.on('shift:end_decision',(data){if(data is Map&&data['decision']=='approved'){gps?.cancel();}loadProfile();loadShift();});socket!.on('shift:due',(_)=>loadShift());socket!.on('shift:expired',(_){gps?.cancel();gps=null;loadShift();});loadShift();loadProfile();}
   Future<void> loadShift()async{try{final d=await api.request('GET','/v1/biker/shift');final a=await api.request('GET','/v1/biker/alerts');if(mounted)setState(()=>{shift=d['shift'],alerts=List<Map<String,dynamic>>.from(a['alerts'])});if(d['shift']!=null&&['active','end_requested'].contains(d['shift']['status'])&&gps==null){await beginGps();}}catch(e){if(mounted)setState(()=>message=e.toString());}}
   Future<void> loadProfile()async{try{final d=await api.request('GET','/v1/biker/profile');if(mounted)setState(()=>profile=Map<String,dynamic>.from(d['profile']));}catch(_){}}
   Future<void> editProfile()async{final photo=TextEditingController(text:profile?['photo_url']??'');final plate=TextEditingController(text:profile?['plate_number']??'');final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('الملف الشخصي'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:photo,decoration:const InputDecoration(labelText:'رابط الصورة الشخصية (HTTPS)')),TextField(controller:plate,decoration:const InputDecoration(labelText:'رقم لوحة المركبة'))]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('حفظ'))]));if(ok==true){try{final d=await api.request('POST','/v1/biker/profile',body:{'photoUrl':photo.text.trim().isEmpty?null:photo.text.trim(),'plateNumber':plate.text.trim().isEmpty?null:plate.text.trim()});if(mounted)setState(()=>profile=Map<String,dynamic>.from(d['profile']));}catch(e){if(mounted)setState(()=>message=e.toString());}}}
@@ -586,15 +692,104 @@ class _BikerPageState extends State<BikerPage>{
   Future<void> acknowledgeAlert(String id)async{try{await api.request('POST','/v1/biker/alerts/$id/acknowledge');if(mounted)setState(()=>alerts=alerts.map((a)=>a['id']==id?{...a,'acknowledged_at':DateTime.now().toIso8601String()}:a).toList());}catch(e){if(mounted)setState(()=>message=e.toString());}}
   Future<void> requestEnd()async{if(shift==null)return;setState(()=>busy=true);try{await api.request('POST','/v1/biker/shifts/${shift!['id']}/end-request',body:{});setState(()=>message='تم إرسال طلب إنهاء الشفت، انتظر موافقة المدير.');await loadShift();}catch(e){setState(()=>message=e.toString());}finally{setState(()=>busy=false);}}
   @override void dispose(){gps?.cancel();socket?.dispose();super.dispose();}
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('شفت السائق'),actions:[IconButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ChatInboxPage())),tooltip:'المحادثات',icon:const Icon(Icons.chat_bubble_outline)),IconButton(onPressed:editProfile,tooltip:'الملف الشخصي',icon:const Icon(Icons.account_circle_outlined)),IconButton(onPressed:()=>showChangePasswordDialog(context),tooltip:'تغيير كلمة المرور',icon:const Icon(Icons.lock_reset_rounded)),IconButton(onPressed:()=>showAppSettings(context),tooltip:'الإعدادات',icon:const Icon(Icons.settings))]),body:Center(child:Padding(padding:const EdgeInsets.all(24),child:shift==null?Text(message.isEmpty?'لا يوجد شفت حالي.':message):Column(mainAxisSize:MainAxisSize.min,children:[
-    CircleAvatar(radius:34,backgroundColor:const Color(0xffe7f2eb),backgroundImage:(profile?['photo_url']!=null&&profile!['photo_url'].toString().startsWith('https://'))?NetworkImage(profile!['photo_url']):null,child:profile?['photo_url']==null?const Icon(Icons.person,size:38,color:Color(0xff176b4d)):null),Text(profile?['full_name']??api.user?['full_name']??'السائق',style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold)),Text(shift!['restaurant_name']??'مطعمي',style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
-    Text('من ${baghdadDisplay(shift!['scheduled_start'])} إلى ${baghdadDisplay(shift!['scheduled_end'])}',textAlign:TextAlign.center),const SizedBox(height:20),
-    Text('الحالة: ${shift!['status']}'),if(currentPosition!=null)SizedBox(height:190,child:ClipRRect(borderRadius:BorderRadius.circular(16),child:FlutterMap(options:MapOptions(initialCenter:LatLng(currentPosition!.latitude,currentPosition!.longitude),initialZoom:16,interactionOptions:const InteractionOptions(flags:InteractiveFlag.all)),children:[TileLayer(urlTemplate:'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}?access_token=$mapboxAccessToken',userAgentPackageName:'com.zadfood.biker'),MarkerLayer(markers:[Marker(point:LatLng(currentPosition!.latitude,currentPosition!.longitude),width:44,height:44,child:const Icon(Icons.my_location,color:Color(0xff176b4d),size:34))])]))),Card(color:gpsConnected?const Color(0xffe8f5ec):const Color(0xfffff3e0),child:ListTile(leading:Icon(gpsConnected?Icons.gps_fixed:Icons.gps_off,color:gpsConnected?Colors.green:Colors.deepOrange),title:Text(gpsConnected?'اتصال GPS والخادم يعمل':'تحقق من اتصال GPS والخادم'),subtitle:Text(lastGpsSuccess==null?'لم يصل تحديث موقع ناجح بعد':'آخر إرسال ناجح: ${lastGpsSuccess!.toLocal().toString().substring(11,19)}'))),if(message.isNotEmpty)Text(message),if(alerts.isNotEmpty)const Align(alignment:Alignment.centerRight,child:Text('تنبيهات الإدارة',style:TextStyle(fontWeight:FontWeight.bold))),...alerts.take(8).map((a)=>Card(color:a['acknowledged_at']==null?const Color(0xfffff3e0):null,child:ListTile(leading:Icon(a['severity']=='urgent'?Icons.warning_rounded:Icons.notifications_active_rounded,color:a['severity']=='urgent'?Colors.red:Colors.deepOrange),title:Text(a['title']??'تنبيه'),subtitle:Text(a['message']??''),trailing:a['acknowledged_at']==null?TextButton(onPressed:()=>acknowledgeAlert(a['id'].toString()),child:const Text('تم الاطلاع')):const Icon(Icons.check_circle,color:Colors.green)))),
-    const SizedBox(height:18),
-    if(shift!['status']=='awaiting_start')FilledButton(onPressed:start,child:const Text('بدء الشفت والتتبع')),
-    if(shift!['status']=='scheduled')const Text('ينتظر موعد بداية الشفت'),
-    if(shift!['status']=='active')FilledButton(onPressed:busy?null:requestEnd,child:const Text('طلب إنهاء الشفت')),
-    if(shift!['status']=='active')OutlinedButton(onPressed:beginGps,child:const Text('إعادة تفعيل GPS')),
-    if(shift!['status']=='end_requested')const Text('طلبك بانتظار موافقة المدير'),
-  ]))));
+  @override Widget build(BuildContext context){
+    final active=shift!=null&&['active','end_requested'].contains(shift!['status']);
+    final photo=(profile?['photo_url']??'').toString();
+    final photoOk=photo.startsWith('https://');
+    final mapTiles=mapboxAccessToken.isNotEmpty
+      ? 'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}?access_token=$mapboxAccessToken'
+      : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    return Scaffold(
+      backgroundColor:const Color(0xfff2f7f3),
+      appBar:AppBar(
+        title:const Text('Track Biker'),
+        actions:[
+          IconButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ChatInboxPage())),tooltip:'المحادثات',icon:const Icon(Icons.chat_bubble_outline)),
+          IconButton(onPressed:editProfile,tooltip:'الملف الشخصي',icon:const Icon(Icons.account_circle_outlined)),
+          IconButton(onPressed:()=>showAppSettings(context),tooltip:'الإعدادات',icon:const Icon(Icons.settings)),
+        ],
+      ),
+      body:RefreshIndicator(
+        onRefresh:()async{await loadProfile();await loadShift();},
+        child:ListView(padding:const EdgeInsets.fromLTRB(16,16,16,28),children:[
+          Container(
+            padding:const EdgeInsets.all(20),
+            decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff063d20),Color(0xff0b8a4b)]),borderRadius:BorderRadius.circular(23)),
+            child:Row(children:[
+              CircleAvatar(radius:31,backgroundColor:Colors.white,backgroundImage:photoOk?NetworkImage(photo):null,child:photoOk?null:const Icon(Icons.person,color:Color(0xff176b4d),size:34)),
+              const SizedBox(width:13),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                const Text('أهلاً بك',style:TextStyle(color:Colors.white70)),
+                Text(profile?['full_name']??api.user?['full_name']??'السائق',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:21,fontWeight:FontWeight.w900)),
+                Text(shift?['restaurant_name']??'حساب السائق',style:const TextStyle(color:Colors.white70,fontSize:13)),
+              ])),
+              const Icon(Icons.two_wheeler_rounded,color:Color(0xffffd36a),size:42),
+            ]),
+          ),
+          const SizedBox(height:14),
+          Row(children:[
+            Expanded(child:Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(17)),child:Column(children:[
+              Icon(active?Icons.gps_fixed:Icons.gps_not_fixed,color:gpsConnected?Colors.green:Colors.orange,size:25),
+              const SizedBox(height:5),Text(gpsConnected?'متصل':'غير متصل',style:const TextStyle(fontWeight:FontWeight.w900)),
+              const Text('حالة GPS',style:TextStyle(fontSize:11,color:Colors.black54)),
+            ]))),
+            const SizedBox(width:9),
+            Expanded(child:Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(17)),child:Column(children:[
+              const Icon(Icons.schedule_rounded,color:Color(0xff176b4d),size:25),
+              const SizedBox(height:5),Text(shift==null?'—':shift!['status'].toString(),style:const TextStyle(fontWeight:FontWeight.w900)),
+              const Text('حالة الشفت',style:TextStyle(fontSize:11,color:Colors.black54)),
+            ]))),
+            const SizedBox(width:9),
+            Expanded(child:Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(17)),child:Column(children:[
+              const Icon(Icons.notifications_active_outlined,color:Color(0xff176b4d),size:25),
+              const SizedBox(height:5),Text('${alerts.where((a)=>a['acknowledged_at']==null).length}',style:const TextStyle(fontWeight:FontWeight.w900)),
+              const Text('تنبيهات جديدة',style:TextStyle(fontSize:11,color:Colors.black54)),
+            ]))),
+          ]),
+          const SizedBox(height:20),
+          if(shift==null)Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(18)),child:Text(message.isEmpty?'لا يوجد شفت حالي.':message,textAlign:TextAlign.center))
+          else ...[
+            Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(18),border:Border.all(color:const Color(0xffdce9df))),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              const Text('تفاصيل الشفت',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
+              const SizedBox(height:8),
+              Text(shift!['restaurant_name']??'المطعم',style:const TextStyle(fontSize:16,fontWeight:FontWeight.bold)),
+              const SizedBox(height:4),
+              Text('من ${baghdadDisplay(shift!['scheduled_start'])} إلى ${baghdadDisplay(shift!['scheduled_end'])}',style:const TextStyle(color:Colors.black54)),
+            ])),
+            const SizedBox(height:16),
+            Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+              const Text('موقعي المباشر',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
+              TextButton.icon(onPressed:beginGps,icon:const Icon(Icons.my_location),label:const Text('تحديث GPS')),
+            ]),
+            if(currentPosition!=null)Container(height:270,clipBehavior:Clip.antiAlias,decoration:BoxDecoration(borderRadius:BorderRadius.circular(20)),child:FlutterMap(
+              options:MapOptions(initialCenter:LatLng(currentPosition!.latitude,currentPosition!.longitude),initialZoom:16,interactionOptions:const InteractionOptions(flags:InteractiveFlag.all)),
+              children:[
+                TileLayer(urlTemplate:mapTiles,userAgentPackageName:'com.track_biker.driver',maxZoom:19),
+                MarkerLayer(markers:[Marker(point:LatLng(currentPosition!.latitude,currentPosition!.longitude),width:66,height:66,child:CircleAvatar(radius:28,backgroundColor:Colors.white,backgroundImage:photoOk?NetworkImage(photo):null,child:photoOk?null:const Icon(Icons.two_wheeler_rounded,color:Color(0xff176b4d),size:30)))]),
+                RichAttributionWidget(attributions:[TextSourceAttribution(mapboxAccessToken.isNotEmpty?'© Mapbox © OpenStreetMap':'© OpenStreetMap',onTap:()=>{})]),
+              ],
+            )) else Container(height:170,decoration:BoxDecoration(color:const Color(0xffe5ece8),borderRadius:BorderRadius.circular(20)),child:const Center(child:Text('بانتظار تحديد موقع GPS...'))),
+            const SizedBox(height:10),
+            Card(color:gpsConnected?const Color(0xffe8f5ec):const Color(0xfffff3e0),child:ListTile(leading:Icon(gpsConnected?Icons.gps_fixed:Icons.gps_off,color:gpsConnected?Colors.green:Colors.deepOrange),title:Text(gpsConnected?'الاتصال بالخادم يعمل':'تحقق من اتصال GPS والخادم'),subtitle:Text(lastGpsSuccess==null?'لم يصل تحديث موقع ناجح بعد':'آخر إرسال ناجح: ${lastGpsSuccess!.toLocal().toString().substring(11,19)}'))),
+            if(message.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(message,style:const TextStyle(color:Colors.black54))),
+            const SizedBox(height:12),
+            if(shift!['status']=='awaiting_start')FilledButton(onPressed:start,child:const Text('بدء الشفت والتتبع')),
+            if(shift!['status']=='scheduled')const Center(child:Text('ينتظر موعد بداية الشفت')),
+            if(shift!['status']=='active')FilledButton(onPressed:busy?null:requestEnd,child:const Text('طلب إنهاء الشفت')),
+            if(shift!['status']=='active')OutlinedButton(onPressed:beginGps,child:const Text('إعادة تفعيل GPS')),
+            if(shift!['status']=='end_requested')const Center(child:Text('طلبك بانتظار موافقة المدير')),
+          ],
+          if(alerts.isNotEmpty) ...[
+            const SizedBox(height:18),
+            const Text('تنبيهات الإدارة',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
+            ...alerts.take(8).map((a)=>Card(color:a['acknowledged_at']==null?const Color(0xfffff3e0):Colors.white,child:ListTile(
+              leading:Icon(a['severity']=='urgent'?Icons.warning_rounded:Icons.notifications_active_rounded,color:a['severity']=='urgent'?Colors.red:Colors.deepOrange),
+              title:Text(a['title']??'تنبيه'),subtitle:Text(a['message']??''),
+              trailing:a['acknowledged_at']==null?TextButton(onPressed:()=>acknowledgeAlert(a['id'].toString()),child:const Text('تم الاطلاع')):const Icon(Icons.check_circle,color:Colors.green),
+            ))),
+          ],
+        ]),
+      ),
+    );
+  }
 }
