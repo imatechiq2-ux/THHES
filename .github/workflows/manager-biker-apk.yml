@@ -121,7 +121,7 @@ jobs:
           import re
           gradle = Path("android/app/build.gradle.kts")
           text = gradle.read_text()
-          text = re.sub(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.trackmanager.app"', text)
+          text = re.sub(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.zadfood.restaurant"', text)
           gradle.write_text(text)
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           text = manifest.read_text().replace('android:label="Track Biker"', 'android:label="Track Manager"')
