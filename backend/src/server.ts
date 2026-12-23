@@ -298,7 +298,7 @@ app.post("/v1/biker/location",auth,roles("biker"),async(req:any,res)=>{
  const shift=await pool.query("select s.id,s.restaurant_id,u.full_name from biker_shifts s join users u on u.id=s.biker_user_id where s.biker_user_id=$1 and s.status in ('active','end_requested') order by s.actual_started_at desc limit 1",[req.user.sub]);
  if(!shift.rowCount)return res.status(403).json({error:"no_active_shift"});
  const d=parsed.data;const state=(d.speedKmh??0)<2?"stopped":"moving";
- const q=await pool.query("insert into live_biker_locations(biker_user_id,restaurant_id,shift_id,latitude,longitude,speed_kmh,heading,accuracy_m,movement_state,recorded_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,now()) on conflict(biker_user_id) do update set restaurant_id=excluded.restaurant_id,shift_id=excluded.shift_id,latitude=excluded.latitude,longitude=excluded.longitude,speed_kmh=excluded.speed_kmh,heading=excluded.heading,accuracy_m=excluded.accuracy_m,movement_state=excluded.movement_state,recorded_at=now() returning *",[req.user.sub,shift.rows[0].restaurant_id,shift.rows[0].id,d.latitude,d.longitude,d.speedKmh??null,d.heading??null,d.accuracyM??null,state]);
+ const q=await pool.query("insert into live_biker_locations(biker_user_id,restaurant_id,shift_id,latitude,longitude,speed_kmh,heading,accuracy_m,movement_state,recorded_at) values($1::uuid,$2::uuid,$3::uuid,$4::numeric,$5::numeric,$6::numeric,$7::numeric,$8::numeric,$9::text,now()) on conflict(biker_user_id) do update set restaurant_id=excluded.restaurant_id,shift_id=excluded.shift_id,latitude=excluded.latitude,longitude=excluded.longitude,speed_kmh=excluded.speed_kmh,heading=excluded.heading,accuracy_m=excluded.accuracy_m,movement_state=excluded.movement_state,recorded_at=now() returning *",[req.user.sub,shift.rows[0].restaurant_id,shift.rows[0].id,d.latitude,d.longitude,d.speedKmh??null,d.heading??null,d.accuracyM??null,state]);
  const location={...q.rows[0],biker_name:shift.rows[0].full_name,full_name:shift.rows[0].full_name};
  io.to("restaurant:"+shift.rows[0].restaurant_id).emit("biker:location",location);
  res.json({location});
@@ -372,6 +372,28 @@ app.get("/v1/restaurant/alerts",auth,roles("restaurant"),async(req:any,res)=>{
  const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
  const q=await pool.query("select a.*,u.full_name as biker_name from biker_alerts a join users u on u.id=a.biker_user_id where a.restaurant_id=$1 order by a.created_at desc limit 100",[restaurantId]);
  res.json({alerts:q.rows});
+});
+app.get("/v1/restaurant/bikers/:bikerId/documents",auth,roles("restaurant"),async(req:any,res)=>{
+ const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const owned=await pool.query("select 1 from restaurant_bikers where restaurant_id=$1 and biker_user_id=$2 and active=true",[restaurantId,req.params.bikerId]);
+ if(!owned.rowCount)return res.status(404).json({error:"biker_not_found"});
+ const q=await pool.query("select id,document_type,storage_path,created_at from employee_documents where restaurant_id=$1 and biker_user_id=$2 order by document_type",[restaurantId,req.params.bikerId]);
+ res.json({documents:q.rows});
+});
+app.post("/v1/restaurant/bikers/:bikerId/documents",auth,roles("restaurant"),async(req:any,res)=>{
+ const parsed=z.object({documentType:z.enum(["national_front","national_back","residence_front","residence_back"]),storagePath:z.string().min(1).max(500)}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
+ const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const owned=await pool.query("select 1 from restaurant_bikers where restaurant_id=$1 and biker_user_id=$2 and active=true",[restaurantId,req.params.bikerId]);
+ if(!owned.rowCount)return res.status(404).json({error:"biker_not_found"});
+ const expectedPrefix="employee-documents/"+restaurantId+"/"+req.params.bikerId+"/"+parsed.data.documentType+"-";
+ if(!parsed.data.storagePath.startsWith(expectedPrefix))return res.status(400).json({error:"invalid_document_path"});
+ const q=await pool.query("insert into employee_documents(restaurant_id,biker_user_id,document_type,storage_path,uploaded_by) values($1,$2,$3,$4,$5) on conflict(biker_user_id,document_type) do update set storage_path=excluded.storage_path,uploaded_by=excluded.uploaded_by,created_at=now() returning id,document_type,storage_path,created_at",[restaurantId,req.params.bikerId,parsed.data.documentType,parsed.data.storagePath,req.user.sub]);
+ res.status(201).json({document:q.rows[0]});
+});
+app.get("/v1/biker/documents",auth,roles("biker"),async(req:any,res)=>{
+ const q=await pool.query("select id,document_type,storage_path,created_at from employee_documents where biker_user_id=$1 order by document_type",[req.user.sub]);
+ res.json({documents:q.rows});
 });
 app.get("/v1/restaurant/live-locations",auth,roles("restaurant"),async(req:any,res)=>{
  const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
@@ -513,6 +535,17 @@ async function start(){
  await pool.query(`CREATE TABLE IF NOT EXISTS biker_alerts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_by uuid NOT NULL REFERENCES users(id),type text NOT NULL CHECK(type IN ('delay','slow_speed','stopped','weather','safety','general')),title text NOT NULL,message text NOT NULL,severity text NOT NULL DEFAULT 'warning' CHECK(severity IN ('info','warning','urgent')),created_at timestamptz NOT NULL DEFAULT now(),acknowledged_at timestamptz)`);
  await pool.query("CREATE INDEX IF NOT EXISTS biker_alerts_biker_time_idx ON biker_alerts(biker_user_id,created_at DESC)");
  await pool.query("ALTER TABLE biker_profiles ADD COLUMN IF NOT EXISTS photo_url text");
+ await pool.query(`CREATE TABLE IF NOT EXISTS employee_documents(
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  document_type text NOT NULL CHECK(document_type IN ('national_front','national_back','residence_front','residence_back')),
+  storage_path text NOT NULL UNIQUE,
+  uploaded_by uuid NOT NULL REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(biker_user_id,document_type)
+ )`);
+ await pool.query("CREATE INDEX IF NOT EXISTS employee_documents_restaurant_idx ON employee_documents(restaurant_id,biker_user_id)");
  await pool.query(`CREATE TABLE IF NOT EXISTS biker_activity_log(id bigserial PRIMARY KEY,restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,actor_user_id uuid REFERENCES users(id),event_type text NOT NULL,details jsonb NOT NULL DEFAULT '{}'::jsonb,created_at timestamptz NOT NULL DEFAULT now())`);
  await pool.query("CREATE INDEX IF NOT EXISTS biker_activity_restaurant_time_idx ON biker_activity_log(restaurant_id,created_at DESC)");
  await pool.query("CREATE INDEX IF NOT EXISTS biker_activity_biker_time_idx ON biker_activity_log(biker_user_id,created_at DESC)");
