@@ -67,25 +67,49 @@ class _LoginPageState extends State<LoginPage>{
 
 class AdminPage extends StatefulWidget {const AdminPage({super.key});@override State<AdminPage> createState()=>_AdminPageState();}
 class _AdminPageState extends State<AdminPage>{
-  List<Map<String,dynamic>> restaurants=[];String? selected;String? error;bool busy=false;
+  List<Map<String,dynamic>> restaurants=[];String? selected;String? error;bool busy=false;String search='';
   final name=TextEditingController(),phone=TextEditingController(),password=TextEditingController();
   @override void initState(){super.initState();load();}
   Future<void> load()async{try{final d=await api.request('GET','/v1/admin/restaurants');if(mounted)setState(()=>restaurants=List<Map<String,dynamic>>.from(d['restaurants']));}catch(e){if(mounted)setState(()=>error=e.toString());}}
-  Future<void> create()async{if(selected==null){setState(()=>error='اختر المطعم أولاً');return;}setState(()=>{busy=true,error=null});try{final d=await api.request('POST','/v1/admin/restaurants/$selected/manager',body:{'fullName':name.text.trim(),'phone':phone.text.trim(),'password':password.text});if(mounted){setState(()=>error='تم إنشاء حساب المدير: ${d['manager']['phone_e164']}');name.clear();phone.clear();password.clear();}}catch(e){if(mounted)setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('إدارة زاد فود')),body:ListView(padding:const EdgeInsets.all(18),children:[
-    const Text('إنشاء حساب صاحب مطعم',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
-    const SizedBox(height:14),
-    DropdownButtonFormField<String>(value:selected,decoration:const InputDecoration(labelText:'المطعم',border:OutlineInputBorder()),items:restaurants.map((r)=>DropdownMenuItem(value:r['id'].toString(),child:Text(r['name']))).toList(),onChanged:(v)=>setState(()=>selected=v)),
-    const SizedBox(height:12),TextField(controller:name,decoration:const InputDecoration(labelText:'اسم صاحب المطعم',border:OutlineInputBorder())),
-    const SizedBox(height:12),TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'رقم الهاتف / اسم الدخول',border:OutlineInputBorder())),
-    const SizedBox(height:12),TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة المرور (12 حرفاً على الأقل)',border:OutlineInputBorder())),
-    if(error!=null)Padding(padding:const EdgeInsets.all(10),child:Text(error!,style:const TextStyle(color:Colors.red))),
-    const SizedBox(height:14),FilledButton(onPressed:busy?null:create,child:Text(busy?'جارٍ الإنشاء...':'إنشاء حساب المدير')),
-    const Divider(height:32),const Text('المطاعم المسجلة',style:TextStyle(fontWeight:FontWeight.bold,fontSize:18)),
-    ...restaurants.map((r)=>ListTile(leading:const Icon(Icons.storefront),title:Text(r['name']),subtitle:Text(r['owner_user_id']==null?'لا يوجد مدير معيّن':'يوجد حساب مدير'))),
-  ]));
+  Future<void> createRestaurant()async{
+    final n=TextEditingController(),desc=TextEditingController(),p=TextEditingController(),address=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('إضافة مطعم جديد'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      TextField(controller:n,decoration:const InputDecoration(labelText:'اسم المطعم')),
+      TextField(controller:desc,decoration:const InputDecoration(labelText:'وصف مختصر')),
+      TextField(controller:p,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'هاتف المطعم')),
+      TextField(controller:address,decoration:const InputDecoration(labelText:'العنوان')),
+    ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('إضافة المطعم'))]));
+    if(ok==true){if(n.text.trim().length<2){setState(()=>error='اكتب اسم المطعم بشكل صحيح');return;}setState(()=>{busy=true,error=null});try{final d=await api.request('POST','/v1/admin/restaurants',body:{'name':n.text.trim(),'description':desc.text.trim(),'phone':p.text.trim(),'addressText':address.text.trim()});final item=Map<String,dynamic>.from(d['restaurant']);setState(()=>{restaurants.add(item),selected=item['id'].toString()});}catch(e){setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
+  }
+  Future<void> createManager()async{if(selected==null){setState(()=>error='اختر المطعم أولاً');return;}setState(()=>{busy=true,error=null});try{final d=await api.request('POST','/v1/admin/restaurants/$selected/manager',body:{'fullName':name.text.trim(),'phone':phone.text.trim(),'password':password.text});if(mounted){setState(()=>error='تم إنشاء حساب المدير: ${d['manager']['phone_e164']}');name.clear();phone.clear();password.clear();await load();}}catch(e){if(mounted)setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
+  @override Widget build(BuildContext context){
+    final shown=restaurants.where((r)=>(r['name']??'').toString().toLowerCase().contains(search.toLowerCase())).toList();
+    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff0d3b2e),foregroundColor:Colors.white,title:const Text('لوحة المدير العام',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh),tooltip:'تحديث')]),
+      body:ListView(padding:const EdgeInsets.all(16),children:[
+        Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff0b3d2e),Color(0xff176b4d)]),borderRadius:BorderRadius.circular(22)),child:Row(children:[const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('مرحباً بك في زاد فود',style:TextStyle(color:Colors.white70)),SizedBox(height:6),Text('إدارة المنصة',style:TextStyle(color:Colors.white,fontSize:24,fontWeight:FontWeight.bold)),Text('تحكم بالمطاعم وحسابات أصحابها',style:TextStyle(color:Colors.white70))])),Container(width:58,height:58,decoration:BoxDecoration(color:Colors.white.withOpacity(.14),borderRadius:BorderRadius.circular(18)),child:const Icon(Icons.admin_panel_settings_rounded,color:Color(0xffffd36a),size:34))])),
+        const SizedBox(height:14),
+        Row(children:[Expanded(child:_adminStat('المطاعم المسجلة','${restaurants.length}',Icons.storefront_rounded)),const SizedBox(width:10),Expanded(child:_adminStat('حسابات الإدارة','${restaurants.where((r)=>r['owner_user_id']!=null).length}',Icons.verified_user_rounded))]),
+        const SizedBox(height:18),
+        FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:const Color(0xff176b4d),padding:const EdgeInsets.symmetric(vertical:16),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15))),onPressed:busy?null:createRestaurant,icon:const Icon(Icons.add_business_rounded),label:const Text('إضافة مطعم جديد',style:TextStyle(fontWeight:FontWeight.bold))),
+        const SizedBox(height:18),
+        const Text('المطاعم',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),
+        const SizedBox(height:8),TextField(onChanged:(v)=>setState(()=>search=v),decoration:InputDecoration(hintText:'ابحث عن مطعم...',prefixIcon:const Icon(Icons.search),filled:true,fillColor:Colors.white,border:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:BorderSide.none))),
+        const SizedBox(height:10),
+        if(shown.isEmpty)Container(padding:const EdgeInsets.all(22),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16)),child:const Column(children:[Icon(Icons.store_mall_directory_outlined,size:42,color:Color(0xff6b8b7c)),SizedBox(height:8),Text('لا توجد مطاعم بعد. أضف أول مطعم للبدء.')]))
+        else ...shown.map((r)=>Card(color:Colors.white,elevation:0,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15),side:const BorderSide(color:Color(0xffe1eae4))),child:ListTile(leading:Container(width:44,height:44,decoration:BoxDecoration(color:const Color(0xffe7f2eb),borderRadius:BorderRadius.circular(13)),child:const Icon(Icons.storefront_rounded,color:Color(0xff176b4d))),title:Text(r['name']??'مطعم',style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text(r['owner_user_id']==null?'بانتظار تعيين صاحب المطعم':'حساب صاحب المطعم مرتبط'),trailing:const Icon(Icons.chevron_left),onTap:()=>setState(()=>selected=r['id'].toString())))),
+        const SizedBox(height:16),Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(18),border:Border.all(color:const Color(0xffe1eae4))),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          const Text('إنشاء حساب صاحب مطعم',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),const SizedBox(height:10),
+          DropdownButtonFormField<String>(value:selected,decoration:const InputDecoration(labelText:'اختر المطعم',border:OutlineInputBorder()),items:restaurants.map((r)=>DropdownMenuItem(value:r['id'].toString(),child:Text(r['name']))).toList(),onChanged:(v)=>setState(()=>selected=v)),
+          const SizedBox(height:10),TextField(controller:name,decoration:const InputDecoration(labelText:'اسم صاحب المطعم',border:OutlineInputBorder())),
+          const SizedBox(height:10),TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'رقم الهاتف',border:OutlineInputBorder())),
+          const SizedBox(height:10),TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة المرور (12 حرفاً على الأقل)',border:OutlineInputBorder())),
+          if(error!=null)Padding(padding:const EdgeInsets.only(top:10),child:Text(error!,style:const TextStyle(color:Colors.red))),
+          const SizedBox(height:12),FilledButton(onPressed:busy?null:createManager,style:FilledButton.styleFrom(backgroundColor:const Color(0xff176b4d),padding:const EdgeInsets.symmetric(vertical:14)),child:Text(busy?'جارٍ الحفظ...':'إنشاء حساب صاحب المطعم')),
+        ])),
+      ]));
+  }
 }
-
+Widget _adminStat(String title,String value,IconData icon)=>Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16),border:Border.all(color:const Color(0xffe1eae4))),child:Row(children:[Icon(icon,color:const Color(0xff176b4d)),const SizedBox(width:9),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(value,style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),Text(title,style:const TextStyle(fontSize:12,color:Colors.black54))]))]));
 class ManagerPage extends StatefulWidget {const ManagerPage({super.key});@override State<ManagerPage> createState()=>_ManagerPageState();}
 class _ManagerPageState extends State<ManagerPage>{
   List<Map<String,dynamic>> locations=[];List<Map<String,dynamic>> requests=[];List<Map<String,dynamic>> bikers=[];List<Map<String,dynamic>> shifts=[];Timer? timer;io.Socket? socket;String? error;
