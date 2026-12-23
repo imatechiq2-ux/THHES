@@ -1,4 +1,4 @@
-# ZadFood Manager + Biker
+# Track Biker + Track Manager
 
 This branch contains one Flutter Android application with role-based screens:
 - Platform admin: selects an existing restaurant and creates its manager login.
