@@ -1,0 +1,67 @@
+{
+  "project_info": {
+    "project_number": "245745094990",
+    "project_id": "zadfood-f3334",
+    "storage_bucket": "zadfood-f3334.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:245745094990:android:8134a2cbd480a259c88e1f",
+        "android_client_info": {
+          "package_name": "com.zadfood.biker"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCV1NPsHSFAM2lcE_42UQtNWYpX8puipwU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": {}
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:245745094990:android:6196c8afae58ffa5c88e1f",
+        "android_client_info": {
+          "package_name": "com.zadfood.customer"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCV1NPsHSFAM2lcE_42UQtNWYpX8puipwU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": {}
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:245745094990:android:a727d670e8f62a97c88e1f",
+        "android_client_info": {
+          "package_name": "com.zadfood.restaurant"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCV1NPsHSFAM2lcE_42UQtNWYpX8puipwU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": {}
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
