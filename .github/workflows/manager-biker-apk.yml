@@ -101,13 +101,34 @@ jobs:
       - name: Analyze Dart code
         working-directory: apps/manager_biker
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
-      - name: Build release test APK
+      - name: Build Track Biker driver APK
         working-directory: apps/manager_biker
-        run: flutter build apk --release --dart-define=ZADFOOD_API=https://zadfood-api-production.up.railway.app
-      - name: Publish APK artifact
+        run: |
+          flutter build apk --release --dart-define=APP_MODE=driver --dart-define=TRACK_BIKER_API=https://zadfood-api-production.up.railway.app
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/track-biker-driver.apk
+      - name: Build Track Manager APK
+        working-directory: apps/manager_biker
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          gradle = Path("android/app/build.gradle.kts")
+          text = gradle.read_text()
+          text = re.sub(r'applicationId\\s*=\\s*"[^"]+"', 'applicationId = "com.trackmanager.app"', text)
+          gradle.write_text(text)
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text().replace('android:label="Track Biker"', 'android:label="Track Manager"')
+          manifest.write_text(text)
+          PY
+          flutter build apk --release --dart-define=APP_MODE=manager --dart-define=TRACK_BIKER_API=https://zadfood-api-production.up.railway.app
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/track-manager.apk
+      - name: Publish production APKs
         uses: actions/upload-artifact@v4
         with:
-          name: Track-Biker-APK
-          path: apps/manager_biker/build/app/outputs/flutter-apk/app-release.apk
+          name: Track-Biker-and-Track-Manager-APKs
+          path: |
+            apps/manager_biker/build/app/outputs/flutter-apk/track-biker-driver.apk
+            apps/manager_biker/build/app/outputs/flutter-apk/track-manager.apk
           if-no-files-found: error
           retention-days: 30
