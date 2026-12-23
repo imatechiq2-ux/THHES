@@ -7,6 +7,7 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import { createServer } from "node:http";
 import jwt from "jsonwebtoken";
+import { createHash, randomBytes } from "node:crypto";
 import { Server } from "socket.io";
 import { z } from "zod";
 import { pool } from "./db.js";
@@ -438,6 +439,28 @@ app.post("/v1/auth/change-password",auth,roles("admin","restaurant","biker"),asy
  await pool.query("update users set password_hash=$2 where id=$1",[req.user.sub,hash]);
  res.json({changed:true});
 });
+app.post("/v1/auth/refresh",async(req:any,res)=>{
+ const parsed=z.object({refreshToken:z.string().min(32).max(200)}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
+ const hash=createHash("sha256").update(parsed.data.refreshToken).digest("hex");
+ const q=await pool.query("select s.id,u.id as user_id,u.full_name,u.role from auth_sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.revoked_at is null and s.expires_at>now() and u.active=true",[hash]);
+ if(!q.rowCount)return res.status(401).json({error:"refresh_token_invalid"});
+ const row=q.rows[0];const extra:any={sub:row.user_id,role:row.role};
+ if(row.role==="restaurant"){const r=await pool.query("select id from restaurants where owner_user_id=$1 and active=true limit 1",[row.user_id]);if(!r.rowCount)return res.status(403).json({error:"restaurant_not_configured"});extra.restaurantId=r.rows[0].id;}
+ if(row.role==="biker"){const r=await pool.query("select restaurant_id from restaurant_bikers where biker_user_id=$1 and active=true limit 1",[row.user_id]);if(!r.rowCount)return res.status(403).json({error:"biker_not_assigned"});extra.restaurantId=r.rows[0].restaurant_id;}
+ const nextRefresh=randomBytes(48).toString("base64url");
+ const nextHash=createHash("sha256").update(nextRefresh).digest("hex");
+ await pool.query("update auth_sessions set revoked_at=now() where id=$1",[row.id]);
+ await pool.query("insert into auth_sessions(user_id,token_hash,expires_at) values($1,$2,now()+interval '90 days')",[row.user_id,nextHash]);
+ const token=jwt.sign(extra,secret,{expiresIn:"7d"});
+ return res.json({token,refreshToken:nextRefresh,user:{id:row.user_id,fullName:row.full_name,role:row.role,restaurantId:extra.restaurantId??null}});
+});
+app.post("/v1/auth/logout",auth,async(req:any,res)=>{
+ const parsed=z.object({refreshToken:z.string().min(32).max(200).optional()}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
+ if(parsed.data.refreshToken){const hash=createHash("sha256").update(parsed.data.refreshToken).digest("hex");await pool.query("update auth_sessions set revoked_at=now() where user_id=$1 and token_hash=$2 and revoked_at is null",[req.user.sub,hash]);}
+ return res.json({loggedOut:true});
+});
 app.post("/v1/auth/login",async(req:any,res)=>{
  const parsed=z.object({username:z.string().min(3).max(64),password:z.string().min(1).max(72)}).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
@@ -446,7 +469,10 @@ app.post("/v1/auth/login",async(req:any,res)=>{
  const u=q.rows[0]; const extra:any={sub:u.id,role:u.role};
  if(u.role==="restaurant"){const r=await pool.query("select id from restaurants where owner_user_id=$1 and active=true limit 1",[u.id]);if(!r.rowCount)return res.status(403).json({error:"restaurant_not_configured"});extra.restaurantId=r.rows[0].id;} else if(u.role==="biker"){const r=await pool.query("select restaurant_id from restaurant_bikers where biker_user_id=$1 and active=true limit 1",[u.id]);if(!r.rowCount)return res.status(403).json({error:"biker_not_assigned"});extra.restaurantId=r.rows[0].restaurant_id;}
  const token=jwt.sign(extra,secret,{expiresIn:"7d"});
- res.json({user:{id:u.id,fullName:u.full_name,role:u.role,restaurantId:extra.restaurantId??null},token,tokenType:"Bearer"});
+ const refreshToken=randomBytes(48).toString("base64url");
+ const refreshHash=createHash("sha256").update(refreshToken).digest("hex");
+ await pool.query("insert into auth_sessions(user_id,token_hash,expires_at) values($1,$2,now()+interval '90 days')",[u.id,refreshHash]);
+ res.json({user:{id:u.id,fullName:u.full_name,role:u.role,restaurantId:extra.restaurantId??null},token,refreshToken,tokenType:"Bearer"});
 });
 app.get("/v1/restaurants",async(_req,res)=>{
  const q=await pool.query("select id,name,description,address_text,latitude,longitude from restaurants where active=true and accepting_orders=true order by name");
@@ -490,6 +516,15 @@ async function start(){
  await pool.query(`CREATE TABLE IF NOT EXISTS biker_activity_log(id bigserial PRIMARY KEY,restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,actor_user_id uuid REFERENCES users(id),event_type text NOT NULL,details jsonb NOT NULL DEFAULT '{}'::jsonb,created_at timestamptz NOT NULL DEFAULT now())`);
  await pool.query("CREATE INDEX IF NOT EXISTS biker_activity_restaurant_time_idx ON biker_activity_log(restaurant_id,created_at DESC)");
  await pool.query("CREATE INDEX IF NOT EXISTS biker_activity_biker_time_idx ON biker_activity_log(biker_user_id,created_at DESC)");
+ await pool.query(`CREATE TABLE IF NOT EXISTS auth_sessions(
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash text NOT NULL UNIQUE,
+  expires_at timestamptz NOT NULL,
+  revoked_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+ )`);
+ await pool.query("CREATE INDEX IF NOT EXISTS auth_sessions_user_idx ON auth_sessions(user_id,expires_at DESC)");
  await pool.query(`CREATE TABLE IF NOT EXISTS chat_conversations(
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
