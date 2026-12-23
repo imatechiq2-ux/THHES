@@ -131,6 +131,14 @@ app.post("/v1/orders/:id/status",auth,async(req:any,res)=>{
 });
 
 
+app.post("/v1/admin/restaurants",auth,roles("admin"),async(req:any,res)=>{
+ const parsed=z.object({name:z.string().min(2).max(120),description:z.string().max(500).optional(),phone:z.string().max(20).optional(),addressText:z.string().max(300).optional()}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"invalid_payload",details:parsed.error.flatten()});
+ try{
+  const q=await pool.query("insert into restaurants(owner_user_id,name,description,phone,address_text) values($1,$2,$3,$4,$5) returning id,name,owner_user_id,active,phone,address_text,created_at",[req.user.sub,parsed.data.name.trim(),parsed.data.description?.trim()||null,parsed.data.phone?.trim()||null,parsed.data.addressText?.trim()||null]);
+  res.status(201).json({restaurant:q.rows[0]});
+ }catch(e:any){res.status(500).json({error:"restaurant_create_failed"});}
+});
 app.get("/v1/admin/restaurants",auth,roles("admin"),async(_req,res)=>{
  const q=await pool.query("select id,name,owner_user_id,active from restaurants where active=true order by name");
  res.json({restaurants:q.rows});
