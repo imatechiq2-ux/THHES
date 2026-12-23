@@ -5,7 +5,13 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
-import 'package:socket_io_client/socket_io_client.dart' as io;\nimport 'package:timezone/data/latest.dart' as tzdata;\nimport 'package:timezone/timezone.dart' as tz;\n\nfinal baghdad = tz.getLocation('Asia/Baghdad');\nDateTime baghdadNow() => tz.TZDateTime.now(baghdad);\nString baghdadDisplay(String value) => tz.TZDateTime.from(DateTime.parse(value), baghdad).toString().substring(0,16);
+import 'package:socket_io_client/socket_io_client.dart' as io;
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+
+final baghdad = tz.getLocation('Asia/Baghdad');
+DateTime baghdadNow() => tz.TZDateTime.now(baghdad);
+String baghdadDisplay(String value) => tz.TZDateTime.from(DateTime.parse(value), baghdad).toString().substring(0,16);
 
 const apiBase = String.fromEnvironment('ZADFOOD_API', defaultValue: 'https://thhes-production.up.railway.app');
 void main() { tzdata.initializeTimeZones(); runApp(const ZadFoodApp()); }
@@ -73,8 +79,8 @@ class _ManagerPageState extends State<ManagerPage>{
     DateTime start=baghdadNow().add(const Duration(hours:1)),end=baghdadNow().add(const Duration(hours:13));
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh)=>AlertDialog(title:const Text('جدولة شفت'),content:Column(mainAxisSize:MainAxisSize.min,children:[
       DropdownButtonFormField<String>(value:bikerId,decoration:const InputDecoration(labelText:'السائق'),items:bikers.map((b)=>DropdownMenuItem(value:b['id'].toString(),child:Text(b['full_name']))).toList(),onChanged:(v)=>refresh(()=>bikerId=v??bikerId)),
-      ListTile(title:const Text('بداية الشفت'),subtitle:Text(start.toLocal().toString().substring(0,16)),onTap:()async{final d=await showDatePicker(context:ctx,initialDate:start,firstDate:DateTime.now().subtract(const Duration(days:1)),lastDate:DateTime.now().add(const Duration(days:365)));if(d!=null){final t=await showTimePicker(context:ctx,initialTime:TimeOfDay.fromDateTime(start));if(t!=null)refresh(()=>start=DateTime(d.year,d.month,d.day,t.hour,t.minute));}}),
-      ListTile(title:const Text('نهاية الشفت'),subtitle:Text(end.toLocal().toString().substring(0,16)),onTap:()async{final d=await showDatePicker(context:ctx,initialDate:end,firstDate:DateTime.now().subtract(const Duration(days:1)),lastDate:DateTime.now().add(const Duration(days:365)));if(d!=null){final t=await showTimePicker(context:ctx,initialTime:TimeOfDay.fromDateTime(end));if(t!=null)refresh(()=>end=DateTime(d.year,d.month,d.day,t.hour,t.minute));}}),
+      ListTile(title:const Text('بداية الشفت'),subtitle:Text(start.toString().substring(0,16)),onTap:()async{final d=await showDatePicker(context:ctx,initialDate:start,firstDate:DateTime.now().subtract(const Duration(days:1)),lastDate:DateTime.now().add(const Duration(days:365)));if(d!=null){final t=await showTimePicker(context:ctx,initialTime:TimeOfDay.fromDateTime(start));if(t!=null)refresh(()=>start=DateTime(d.year,d.month,d.day,t.hour,t.minute));}}),
+      ListTile(title:const Text('نهاية الشفت'),subtitle:Text(end.toString().substring(0,16)),onTap:()async{final d=await showDatePicker(context:ctx,initialDate:end,firstDate:DateTime.now().subtract(const Duration(days:1)),lastDate:DateTime.now().add(const Duration(days:365)));if(d!=null){final t=await showTimePicker(context:ctx,initialTime:TimeOfDay.fromDateTime(end));if(t!=null)refresh(()=>end=DateTime(d.year,d.month,d.day,t.hour,t.minute));}}),
       const Text('يُحسب الوقت حسب توقيت بغداد على جهازك.'),
     ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('حفظ الشفت'))])));
     if(ok==true){try{await api.request('POST','/v1/restaurant/shifts',body:{'bikerUserId':bikerId,'startsAt':tz.TZDateTime(baghdad,start.year,start.month,start.day,start.hour,start.minute).toUtc().toIso8601String(),'endsAt':tz.TZDateTime(baghdad,end.year,end.month,end.day,end.hour,end.minute).toUtc().toIso8601String()});await load();}catch(e){setState(()=>error=e.toString());}}
