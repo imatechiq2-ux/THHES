@@ -54,12 +54,34 @@ class _LoginPageState extends State<LoginPage>{
 
 class ManagerPage extends StatefulWidget {const ManagerPage({super.key});@override State<ManagerPage> createState()=>_ManagerPageState();}
 class _ManagerPageState extends State<ManagerPage>{
-  List<Map<String,dynamic>> locations=[];List<Map<String,dynamic>> requests=[];Timer? timer;io.Socket? socket;String? error;
+  List<Map<String,dynamic>> locations=[];List<Map<String,dynamic>> requests=[];List<Map<String,dynamic>> bikers=[];List<Map<String,dynamic>> shifts=[];Timer? timer;io.Socket? socket;String? error;
   @override void initState(){super.initState();load();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:location',(_)=>load());socket!.on('shift:end_request',(_)=>load());timer=Timer.periodic(const Duration(seconds:15),(_)=>load());}
-  Future<void> load()async{try{final a=await api.request('GET','/v1/restaurant/live-locations');final b=await api.request('GET','/v1/restaurant/shift-end-requests');if(mounted)setState(()=>{locations=List<Map<String,dynamic>>.from(a['locations']),requests=List<Map<String,dynamic>>.from(b['requests']),error=null});}catch(e){if(mounted)setState(()=>error=e.toString());}}
+  Future<void> load()async{try{final a=await api.request('GET','/v1/restaurant/live-locations');final b=await api.request('GET','/v1/restaurant/shift-end-requests');final c=await api.request('GET','/v1/restaurant/bikers');final d=await api.request('GET','/v1/restaurant/shifts');if(mounted)setState(()=>{locations=List<Map<String,dynamic>>.from(a['locations']),requests=List<Map<String,dynamic>>.from(b['requests']),bikers=List<Map<String,dynamic>>.from(c['bikers']),shifts=List<Map<String,dynamic>>.from(d['shifts']),error=null});}catch(e){if(mounted)setState(()=>error=e.toString());}}
+
+  Future<void> addBiker()async{
+    final name=TextEditingController(),phone=TextEditingController(),password=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('إضافة سائق'),content:Column(mainAxisSize:MainAxisSize.min,children:[
+      TextField(controller:name,decoration:const InputDecoration(labelText:'اسم السائق')),
+      TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'رقم الهاتف')),
+      TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة مرور مؤقتة')),
+    ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('إنشاء الحساب'))]));
+    if(ok==true){try{await api.request('POST','/v1/restaurant/bikers',body:{'fullName':name.text,'phone':phone.text,'password':password.text,'vehicleType':'motorcycle'});await load();}catch(e){setState(()=>error=e.toString());}}
+  }
+  Future<void> addShift()async{
+    if(bikers.isEmpty){setState(()=>error='أضف سائقاً أولاً');return;}
+    String bikerId=bikers.first['id'].toString();
+    DateTime start=DateTime.now().add(const Duration(hours:1)),end=DateTime.now().add(const Duration(hours:13));
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh)=>AlertDialog(title:const Text('جدولة شفت'),content:Column(mainAxisSize:MainAxisSize.min,children:[
+      DropdownButtonFormField<String>(value:bikerId,decoration:const InputDecoration(labelText:'السائق'),items:bikers.map((b)=>DropdownMenuItem(value:b['id'].toString(),child:Text(b['full_name']))).toList(),onChanged:(v)=>refresh(()=>bikerId=v??bikerId)),
+      ListTile(title:const Text('بداية الشفت'),subtitle:Text(start.toLocal().toString().substring(0,16)),onTap:()async{final d=await showDatePicker(context:ctx,initialDate:start,firstDate:DateTime.now().subtract(const Duration(days:1)),lastDate:DateTime.now().add(const Duration(days:365)));if(d!=null){final t=await showTimePicker(context:ctx,initialTime:TimeOfDay.fromDateTime(start));if(t!=null)refresh(()=>start=DateTime(d.year,d.month,d.day,t.hour,t.minute));}}),
+      ListTile(title:const Text('نهاية الشفت'),subtitle:Text(end.toLocal().toString().substring(0,16)),onTap:()async{final d=await showDatePicker(context:ctx,initialDate:end,firstDate:DateTime.now().subtract(const Duration(days:1)),lastDate:DateTime.now().add(const Duration(days:365)));if(d!=null){final t=await showTimePicker(context:ctx,initialTime:TimeOfDay.fromDateTime(end));if(t!=null)refresh(()=>end=DateTime(d.year,d.month,d.day,t.hour,t.minute));}}),
+      const Text('يُحسب الوقت حسب توقيت بغداد على جهازك.'),
+    ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('حفظ الشفت'))])));
+    if(ok==true){try{await api.request('POST','/v1/restaurant/shifts',body:{'bikerUserId':bikerId,'startsAt':start.toUtc().toIso8601String(),'endsAt':end.toUtc().toIso8601String()});await load();}catch(e){setState(()=>error=e.toString());}}
+  }
   Future<void> decide(String id,bool approve)async{try{await api.request('POST','/v1/restaurant/shift-end-requests/$id/decision',body:{'decision':approve?'approve':'reject'});await load();}catch(e){setState(()=>error=e.toString());}}
   @override void dispose(){timer?.cancel();socket?.dispose();super.dispose();}
-  @override Widget build(BuildContext context){final points=locations.where((x)=>x['latitude']!=null&&x['longitude']!=null).toList();return Scaffold(appBar:AppBar(title:const Text('لوحة صاحب المطعم')),body:Column(children:[
+  @override Widget build(BuildContext context){final points=locations.where((x)=>x['latitude']!=null&&x['longitude']!=null).toList();return Scaffold(appBar:AppBar(title:const Text('لوحة صاحب المطعم'),actions:[IconButton(onPressed:addBiker,tooltip:'إضافة سائق',icon:const Icon(Icons.person_add_alt_1)),IconButton(onPressed:addShift,tooltip:'جدولة شفت',icon:const Icon(Icons.add_alarm))]),body:Column(children:[
     if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
     Expanded(flex:3,child:FlutterMap(options:MapOptions(initialCenter:const LatLng(33.3152,44.3661),initialZoom:11),children:[
       TileLayer(urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',userAgentPackageName:'com.zadfood.managerbiker'),
@@ -68,7 +90,7 @@ class _ManagerPageState extends State<ManagerPage>{
     Expanded(flex:2,child:ListView(children:[
       const ListTile(title:Text('السائقون المباشرون',style:TextStyle(fontWeight:FontWeight.bold))),
       ...points.map((p)=>ListTile(leading:const Icon(Icons.delivery_dining),title:Text('${p['biker_name']}'),subtitle:Text('${p['movement_state']=='stopped'?'متوقف':'يتحرك'} • ${p['speed_kmh']??'—'} كم/س'),trailing:Text(p['recorded_at'].toString().substring(11,16)))),
-      const Divider(),const ListTile(title:Text('طلبات إنهاء الشفت',style:TextStyle(fontWeight:FontWeight.bold))),
+      ...shifts.take(12).map((sh)=>ListTile(leading:const Icon(Icons.schedule),title:Text(sh['biker_name']??'سائق'),subtitle:Text('${DateTime.parse(sh['scheduled_start']).toLocal()} — ${DateTime.parse(sh['scheduled_end']).toLocal()}'),trailing:Text(sh['status']))),const Divider(),const ListTile(title:Text('طلبات إنهاء الشفت',style:TextStyle(fontWeight:FontWeight.bold))),
       ...requests.map((r)=>ListTile(title:Text(r['biker_name']??'سائق'),subtitle:Text(r['biker_note']??'طلب إنهاء الشفت'),trailing:Wrap(children:[IconButton(onPressed:()=>decide(r['id'],true),icon:const Icon(Icons.check,color:Colors.green)),IconButton(onPressed:()=>decide(r['id'],false),icon:const Icon(Icons.close,color:Colors.red))]))),
     ])),
   ]));}
