@@ -66,6 +66,26 @@ jobs:
           text = re.sub(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.zadfood.biker"', text)
           gradle.write_text(text)
 
+          # flutter_local_notifications needs Java core-library desugaring.
+          gradle_text = gradle.read_text()
+          if "isCoreLibraryDesugaringEnabled = true" not in gradle_text:
+              gradle_text = re.sub(
+                  r'(compileOptions\\s*\\{)',
+                  r'\\1\\n        isCoreLibraryDesugaringEnabled = true',
+                  gradle_text,
+                  count=1,
+              )
+          if "coreLibraryDesugaring(" not in gradle_text:
+              if "dependencies {" in gradle_text:
+                  gradle_text = gradle_text.replace(
+                      "dependencies {",
+                      'dependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")',
+                      1,
+                  )
+              else:
+                  gradle_text += '\\ndependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\\n}\\n'
+          gradle.write_text(gradle_text)
+
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           text = manifest.read_text()
           permissions = [
