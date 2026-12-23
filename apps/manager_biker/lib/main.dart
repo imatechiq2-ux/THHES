@@ -49,10 +49,10 @@ class _LoginPageState extends State<LoginPage>{
     final d=await api.request('POST','/v1/auth/login',body:{'phone':phone.text.trim(),'password':password.text});
     api.token=d['token'];api.user=Map<String,dynamic>.from(d['user']);
     final role=api.user!['role'];
-    if(role!='restaurant'&&role!='biker')throw Exception('هذا الحساب ليس حساب مدير مطعم أو سائق');
+    if(role!='restaurant'&&role!='biker'&&role!='admin')throw Exception('نوع الحساب غير مدعوم');
     try { final push=await FirebaseMessaging.instance.getToken(); if(push!=null) await api.request('POST','/v1/device-tokens',body:{'token':push,'platform':'android'}); } catch (_) {}
     if(!mounted)return;
-    Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>api.user!['role']=='restaurant'?const ManagerPage():const BikerPage()));
+    Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>api.user!['role']=='restaurant'?const ManagerPage():api.user!['role']=='admin'?const AdminPage():const BikerPage()));
   }catch(e){setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
   @override Widget build(BuildContext context)=>Scaffold(body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:420),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     const Icon(Icons.delivery_dining,size:70,color:Color(0xff176b4d)),const SizedBox(height:12),const Text('زاد فود',textAlign:TextAlign.center,style:TextStyle(fontSize:30,fontWeight:FontWeight.bold)),const Text('إدارة المطعم وتتبع السائقين',textAlign:TextAlign.center),const SizedBox(height:28),
@@ -61,6 +61,28 @@ class _LoginPageState extends State<LoginPage>{
     if(error!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(error!,style:const TextStyle(color:Colors.red))),
     const SizedBox(height:20),FilledButton(onPressed:busy?null:login,child:Text(busy?'جارٍ الدخول...':'تسجيل الدخول')),
   ])))));
+}
+
+
+class AdminPage extends StatefulWidget {const AdminPage({super.key});@override State<AdminPage> createState()=>_AdminPageState();}
+class _AdminPageState extends State<AdminPage>{
+  List<Map<String,dynamic>> restaurants=[];String? selected;String? error;bool busy=false;
+  final name=TextEditingController(),phone=TextEditingController(),password=TextEditingController();
+  @override void initState(){super.initState();load();}
+  Future<void> load()async{try{final d=await api.request('GET','/v1/admin/restaurants');if(mounted)setState(()=>restaurants=List<Map<String,dynamic>>.from(d['restaurants']));}catch(e){if(mounted)setState(()=>error=e.toString());}}
+  Future<void> create()async{if(selected==null){setState(()=>error='اختر المطعم أولاً');return;}setState(()=>{busy=true,error=null});try{final d=await api.request('POST','/v1/admin/restaurants/$selected/manager',body:{'fullName':name.text.trim(),'phone':phone.text.trim(),'password':password.text});if(mounted){setState(()=>error='تم إنشاء حساب المدير: ${d['manager']['phone_e164']}');name.clear();phone.clear();password.clear();}}catch(e){if(mounted)setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('إدارة زاد فود')),body:ListView(padding:const EdgeInsets.all(18),children:[
+    const Text('إنشاء حساب صاحب مطعم',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
+    const SizedBox(height:14),
+    DropdownButtonFormField<String>(value:selected,decoration:const InputDecoration(labelText:'المطعم',border:OutlineInputBorder()),items:restaurants.map((r)=>DropdownMenuItem(value:r['id'].toString(),child:Text(r['name']))).toList(),onChanged:(v)=>setState(()=>selected=v)),
+    const SizedBox(height:12),TextField(controller:name,decoration:const InputDecoration(labelText:'اسم صاحب المطعم',border:OutlineInputBorder())),
+    const SizedBox(height:12),TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'رقم الهاتف / اسم الدخول',border:OutlineInputBorder())),
+    const SizedBox(height:12),TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة المرور (12 حرفاً على الأقل)',border:OutlineInputBorder())),
+    if(error!=null)Padding(padding:const EdgeInsets.all(10),child:Text(error!,style:const TextStyle(color:Colors.red))),
+    const SizedBox(height:14),FilledButton(onPressed:busy?null:create,child:Text(busy?'جارٍ الإنشاء...':'إنشاء حساب المدير')),
+    const Divider(height:32),const Text('المطاعم المسجلة',style:TextStyle(fontWeight:FontWeight.bold,fontSize:18)),
+    ...restaurants.map((r)=>ListTile(leading:const Icon(Icons.storefront),title:Text(r['name']),subtitle:Text(r['owner_user_id']==null?'لا يوجد مدير معيّن':'يوجد حساب مدير'))),
+  ]));
 }
 
 class ManagerPage extends StatefulWidget {const ManagerPage({super.key});@override State<ManagerPage> createState()=>_ManagerPageState();}
