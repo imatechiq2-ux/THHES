@@ -104,10 +104,10 @@ class _ManagerPageState extends State<ManagerPage>{
 
 class BikerPage extends StatefulWidget {const BikerPage({super.key});@override State<BikerPage> createState()=>_BikerPageState();}
 class _BikerPageState extends State<BikerPage>{
-  Map<String,dynamic>? shift;StreamSubscription<Position>? gps;String message='';bool busy=false;
-  @override void initState(){super.initState();loadShift();}
-  Future<void> loadShift()async{try{final d=await api.request('GET','/v1/biker/shift');if(mounted)setState(()=>shift=d['shift']);}catch(e){if(mounted)setState(()=>message=e.toString());}}
-  Future<void> start()async{if(shift==null)return;try{await api.request('POST','/v1/biker/shifts/${shift!['id']}/start');await loadShift();await beginGps();}catch(e){if(mounted)setState(()=>message=e.toString());}}
+  Map<String,dynamic>? shift;StreamSubscription<Position>? gps;io.Socket? socket;String message='';bool busy=false;
+  @override void initState(){super.initState();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('shift:end_decision',(data){if(data is Map&&data['decision']=='approved'){gps?.cancel();}loadShift();});loadShift();}
+  Future<void> loadShift()async{try{final d=await api.request('GET','/v1/biker/shift');if(mounted)setState(()=>shift=d['shift']);if(d['shift']!=null&&['active','end_requested'].contains(d['shift']['status'])){await beginGps();}}catch(e){if(mounted)setState(()=>message=e.toString());}}
+  Future<void> start()async{if(shift==null)return;try{await api.request('POST','/v1/biker/shifts/${shift!['id']}/start');await loadShift();}catch(e){if(mounted)setState(()=>message=e.toString());}}
   Future<void> beginGps()async{
     var permission=await Geolocator.checkPermission();if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
     if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever){setState(()=>message='يجب السماح بالوصول إلى الموقع لتفعيل التتبع');return;}
@@ -116,7 +116,7 @@ class _BikerPageState extends State<BikerPage>{
     });
   }
   Future<void> requestEnd()async{if(shift==null)return;setState(()=>busy=true);try{await api.request('POST','/v1/biker/shifts/${shift!['id']}/end-request',body:{});setState(()=>message='تم إرسال طلب إنهاء الشفت، انتظر موافقة المدير.');await loadShift();}catch(e){setState(()=>message=e.toString());}finally{setState(()=>busy=false);}}
-  @override void dispose(){gps?.cancel();super.dispose();}
+  @override void dispose(){gps?.cancel();socket?.dispose();super.dispose();}
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('شفت السائق')),body:Center(child:Padding(padding:const EdgeInsets.all(24),child:shift==null?Text(message.isEmpty?'لا يوجد شفت حالي.':message):Column(mainAxisSize:MainAxisSize.min,children:[
     const Icon(Icons.schedule,size:64,color:Color(0xff176b4d)),Text(shift!['restaurant_name']??'مطعمي',style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
     Text('من ${baghdadDisplay(shift!['scheduled_start'])} إلى ${baghdadDisplay(shift!['scheduled_end'])}',textAlign:TextAlign.center),const SizedBox(height:20),
