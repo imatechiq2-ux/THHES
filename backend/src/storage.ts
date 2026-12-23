@@ -78,6 +78,20 @@ async function canAccessPath(pool: Pool, user: Claims, path: string) {
     return assertRestaurantBiker(pool, restaurantId, bikerId);
   }
 
+  if (parts[0] === "employee-documents") {
+    const [, restaurantId, bikerId] = parts;
+    if (user.role === "biker") {
+      if (user.sub !== bikerId || user.restaurantId !== restaurantId) return false;
+    } else if (user.role === "restaurant") {
+      const owner = await pool.query(
+        "select 1 from restaurants where id=$1 and owner_user_id=$2 and active=true",
+        [restaurantId, user.sub],
+      );
+      if (!owner.rowCount) return false;
+    } else if (user.role !== "admin") return false;
+    return assertRestaurantBiker(pool, restaurantId, bikerId);
+  }
+
   if (parts[0] === "messages") {
     const [, restaurantId, bikerId] = parts;
     if (user.role === "biker") {
@@ -98,7 +112,8 @@ export function registerStorageRoutes(app: Express, auth: RequestHandler, pool: 
   app.post("/v1/storage/upload-url", auth, async (req: Request, res: Response) => {
     const user = (req as AuthenticatedRequest).user;
     const parsed = z.object({
-      purpose: z.enum(["biker_photo", "message_media"]),
+      purpose: z.enum(["biker_photo", "message_media", "employee_document"]),
+      documentType: z.enum(["national_front", "national_back", "residence_front", "residence_back"]).optional(),
       bikerUserId: z.string().uuid().optional(),
       restaurantId: z.string().uuid().optional(),
       contentType: z.string().min(1).max(100),
@@ -110,7 +125,7 @@ export function registerStorageRoutes(app: Express, auth: RequestHandler, pool: 
     const extension = MIME_EXTENSIONS[contentType];
     if (!extension) return res.status(415).json({ error: "unsupported_media_type" });
     const isImage = contentType.startsWith("image/");
-    if (purpose === "biker_photo" && (!isImage || sizeBytes > MAX_IMAGE_BYTES)) {
+    if ((purpose === "biker_photo" || purpose === "employee_document") && (!isImage || sizeBytes > MAX_IMAGE_BYTES)) {
       return res.status(413).json({ error: "image_limit_exceeded" });
     }
     if (purpose === "message_media" && sizeBytes > (isImage ? MAX_IMAGE_BYTES : MAX_AUDIO_BYTES)) {
@@ -123,6 +138,18 @@ export function registerStorageRoutes(app: Express, auth: RequestHandler, pool: 
       if (user.role !== "biker") return res.status(403).json({ error: "forbidden" });
       restaurantId = user.restaurantId ?? "";
       bikerId = user.sub;
+    } else if (purpose === "employee_document") {
+      if (user.role !== "restaurant" && user.role !== "admin") return res.status(403).json({ error: "forbidden" });
+      restaurantId = parsed.data.restaurantId ?? "";
+      bikerId = parsed.data.bikerUserId ?? "";
+      if (!restaurantId || !bikerId || !parsed.data.documentType) return res.status(400).json({ error: "document_details_required" });
+      if (user.role === "restaurant") {
+        const owner = await pool.query(
+          "select 1 from restaurants where id=$1 and owner_user_id=$2 and active=true",
+          [restaurantId, user.sub],
+        );
+        if (!owner.rowCount) return res.status(403).json({ error: "forbidden" });
+      }
     } else {
       if (user.role !== "restaurant" && user.role !== "admin") return res.status(403).json({ error: "forbidden" });
       restaurantId = parsed.data.restaurantId ?? "";
@@ -144,7 +171,9 @@ export function registerStorageRoutes(app: Express, auth: RequestHandler, pool: 
     try {
       const folder = purpose === "biker_photo"
         ? `bikers/${restaurantId}/${bikerId}/profile-${randomUUID()}.${extension}`
-        : `messages/${restaurantId}/${bikerId}/${randomUUID()}.${extension}`;
+        : purpose === "employee_document"
+          ? `employee-documents/${restaurantId}/${bikerId}/${parsed.data.documentType}-${randomUUID()}.${extension}`
+          : `messages/${restaurantId}/${bikerId}/${randomUUID()}.${extension}`;
       const { url, key } = storageConfig();
       const result = await storageRequest(storagePathUrl(url, "upload/sign", folder), key, {
         method: "POST",
