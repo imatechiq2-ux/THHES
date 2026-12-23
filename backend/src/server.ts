@@ -266,6 +266,33 @@ app.post("/v1/biker/location",auth,roles("biker"),async(req:any,res)=>{
  io.to("restaurant:"+shift.rows[0].restaurant_id).emit("biker:location",q.rows[0]);
  res.json({location:q.rows[0]});
 });
+app.post("/v1/restaurant/bikers/:bikerId/alerts",auth,roles("restaurant"),async(req:any,res)=>{
+ const parsed=z.object({type:z.enum(["delay","slow_speed","stopped","weather","safety","general"]),title:z.string().min(2).max(100),message:z.string().min(3).max(500),severity:z.enum(["info","warning","urgent"]).default("warning")}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
+ const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const target=await pool.query("select u.id,u.full_name from restaurant_bikers rb join users u on u.id=rb.biker_user_id where rb.restaurant_id=$1 and rb.biker_user_id=$2 and rb.active=true",[restaurantId,req.params.bikerId]);
+ if(!target.rowCount)return res.status(404).json({error:"biker_not_found_in_restaurant"});
+ const d=parsed.data;
+ const q=await pool.query("insert into biker_alerts(restaurant_id,biker_user_id,created_by,type,title,message,severity) values($1,$2,$3,$4,$5,$6,$7) returning *",[restaurantId,req.params.bikerId,req.user.sub,d.type,d.title,d.message,d.severity]);
+ const alert=q.rows[0];
+ io.to("user:"+req.params.bikerId).emit("biker:alert",alert);
+ const push=await notifyUser(req.params.bikerId,d.title,d.message,{type:"biker_alert",alertId:String(alert.id),severity:d.severity});
+ res.status(201).json({alert,push});
+});
+app.get("/v1/biker/alerts",auth,roles("biker"),async(req:any,res)=>{
+ const q=await pool.query("select id,type,title,message,severity,created_at,acknowledged_at from biker_alerts where biker_user_id=$1 order by created_at desc limit 50",[req.user.sub]);
+ res.json({alerts:q.rows});
+});
+app.post("/v1/biker/alerts/:id/acknowledge",auth,roles("biker"),async(req:any,res)=>{
+ const q=await pool.query("update biker_alerts set acknowledged_at=now() where id=$1 and biker_user_id=$2 returning id,acknowledged_at",[req.params.id,req.user.sub]);
+ if(!q.rowCount)return res.status(404).json({error:"alert_not_found"});
+ res.json({acknowledged:true,alert:q.rows[0]});
+});
+app.get("/v1/restaurant/alerts",auth,roles("restaurant"),async(req:any,res)=>{
+ const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const q=await pool.query("select a.*,u.full_name as biker_name from biker_alerts a join users u on u.id=a.biker_user_id where a.restaurant_id=$1 order by a.created_at desc limit 100",[restaurantId]);
+ res.json({alerts:q.rows});
+});
 app.get("/v1/restaurant/live-locations",auth,roles("restaurant"),async(req:any,res)=>{
  const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
  const q=await pool.query("select l.*,u.full_name as biker_name from live_biker_locations l join users u on u.id=l.biker_user_id join biker_shifts s on s.id=l.shift_id where l.restaurant_id=$1 and s.status in ('active','end_requested') order by l.recorded_at desc",[restaurantId]);
@@ -356,6 +383,8 @@ async function start(){
  await pool.query(sql);
  await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS username text");
  await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_uidx ON users(lower(username)) WHERE username IS NOT NULL");
+ await pool.query(`CREATE TABLE IF NOT EXISTS biker_alerts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_by uuid NOT NULL REFERENCES users(id),type text NOT NULL CHECK(type IN ('delay','slow_speed','stopped','weather','safety','general')),title text NOT NULL,message text NOT NULL,severity text NOT NULL DEFAULT 'warning' CHECK(severity IN ('info','warning','urgent')),created_at timestamptz NOT NULL DEFAULT now(),acknowledged_at timestamptz)`);
+ await pool.query("CREATE INDEX IF NOT EXISTS biker_alerts_biker_time_idx ON biker_alerts(biker_user_id,created_at DESC)");
  console.log("Track Biker PostgreSQL schema is ready");
  await pool.query("update users set username=phone_e164 where username is null and phone_e164 is not null");
  const adminPhone=(process.env.ADMIN_PHONE??process.env.ADMIN_USER??"").trim();
