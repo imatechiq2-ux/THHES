@@ -122,8 +122,8 @@ class _BikerPageState extends State<BikerPage>{
     Text('من ${baghdadDisplay(shift!['scheduled_start'])} إلى ${baghdadDisplay(shift!['scheduled_end'])}',textAlign:TextAlign.center),const SizedBox(height:20),
     Text('الحالة: ${shift!['status']}'),if(message.isNotEmpty)Text(message),
     const SizedBox(height:18),
-    if(shift!['status']=='scheduled'||shift!['status']=='awaiting_start')FilledButton(onPressed:start,child:const Text('بدء الشفت والتتبع')),
-    if(shift!['status']=='active')FilledButton(onPressed:busy?null:requestEnd,child:const Text('طلب إنهاء الشفت')),
+    if(shift!['status']=='awaiting_start')FilledButton(onPressed:start,child:const Text('بدء الشفت والتتبع')),
+    if(shift!['status']=='scheduled')const Text('ينتظر موعد بداية الشفت'),\n    if(shift!['status']=='active')FilledButton(onPressed:busy?null:requestEnd,child:const Text('طلب إنهاء الشفت')),
     if(shift!['status']=='end_requested')const Text('طلبك بانتظار موافقة المدير'),
   ]))));
 }
