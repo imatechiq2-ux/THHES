@@ -336,6 +336,16 @@ async function start(){
  const sql=await readFile(new URL("../db/schema.sql",import.meta.url),"utf8");
  await pool.query(sql);
  console.log("ZADFOOD PostgreSQL schema is ready");
+ const adminPhone=(process.env.ADMIN_USER??"").trim();
+ const adminPassword=(process.env.ADMIN_PASS??"").trim();
+ if(adminPhone && adminPassword){
+  if(adminPassword.length<16) throw new Error("ADMIN_PASS must be at least 16 characters");
+  const hash=await bcrypt.hash(adminPassword,12);
+  await pool.query("insert into users(phone_e164,password_hash,full_name,role,active) values($1,$2,$3,$4,true) on conflict(phone_e164) do update set password_hash=excluded.password_hash,full_name=excluded.full_name,role=excluded.role,active=true",[adminPhone,hash,"مدير النظام","admin"]);
+  console.log("Primary administrator account provisioned");
+ } else {
+  console.warn("Primary administrator not provisioned: ADMIN_USER or ADMIN_PASS is missing");
+ }
  httpServer.listen(port,"0.0.0.0",()=>console.log(`ZADFOOD API listening on ${port}`));
 }
 start().catch((error)=>{console.error("Startup failed",error);process.exit(1);});
