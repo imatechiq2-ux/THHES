@@ -83,9 +83,18 @@ jobs:
           text = text.replace('android:label="zadfood_manager_biker"', 'android:label="Track Biker"')
           manifest.write_text(text)
           PY
+      - name: Render Track Biker launcher icon
+        working-directory: apps/manager_biker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y librsvg2-bin
+          rsvg-convert -w 1024 -h 1024 -o assets/track_biker_icon.png assets/track_biker_icon.svg
       - name: Resolve Flutter packages
         working-directory: apps/manager_biker
         run: flutter pub get
+      - name: Generate Android launcher icons
+        working-directory: apps/manager_biker
+        run: dart run flutter_launcher_icons
       - name: Remove generated placeholder test
         working-directory: apps/manager_biker
         run: rm -f test/widget_test.dart
