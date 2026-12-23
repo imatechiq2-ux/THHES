@@ -147,7 +147,7 @@ class _LoginPageState extends State<LoginPage>{
     try{
       final saved=await secureStore.read(key:'track_session_token');
       if(saved==null||saved.isEmpty){if(mounted)setState(()=>restoring=false);return;}
-      hasSavedSession=true;api.token=saved;
+      hasSavedSession=true;api.token=saved;api.refreshToken=await secureStore.read(key:'track_refresh_token');
       if((await secureStore.read(key:'biometric_login_enabled'))=='true'){
         final ok=await localAuth.authenticate(localizedReason:'تأكيد هويتك لفتح Track');
         if(!ok){if(mounted)setState(()=>restoring=false);return;}
