@@ -137,6 +137,10 @@ export function registerChatRoutes(
       [conversation.id, before, limit],
     );
     await pool.query(
+      "update chat_messages set delivered_at=coalesce(delivered_at,now()) where conversation_id=$1 and sender_user_id<>$2 and delivered_at is null",
+      [conversation.id, user.sub],
+    );
+    await pool.query(
       "update chat_messages set read_at=coalesce(read_at,now()) where conversation_id=$1 and sender_user_id<>$2 and read_at is null",
       [conversation.id, user.sub],
     );
@@ -174,7 +178,7 @@ export function registerChatRoutes(
     if (!recipientId) return res.status(409).json({ error: "recipient_not_found" });
     const q = await pool.query(
       `insert into chat_messages(conversation_id,sender_user_id,message_type,body,media_path,delivered_at)
-       values($1,$2,$3,$4,$5,now())
+       values($1,$2,$3,$4,$5,null)
        returning id,conversation_id,sender_user_id,message_type,body,media_path,created_at,delivered_at,read_at`,
       [conversation.id, user.sub, type, type === "text" ? body!.trim() : null, mediaPath ?? null],
     );
