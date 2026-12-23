@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:geolocator/geolocator.dart';
+import 'package:geolocator/geolocator.dart';\nimport 'package:firebase_core/firebase_core.dart';\nimport 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
@@ -45,7 +45,7 @@ class _LoginPageState extends State<LoginPage>{
   final phone=TextEditingController(),password=TextEditingController(); bool busy=false; String? error;
   Future<void> login() async {setState(()=>{busy=true,error=null});try{
     final d=await api.request('POST','/v1/auth/login',body:{'phone':phone.text.trim(),'password':password.text});
-    api.token=d['token'];api.user=Map<String,dynamic>.from(d['user']);
+    api.token=d['token'];api.user=Map<String,dynamic>.from(d['user']);\n    final role=api.user!['role'];\n    if(role!='restaurant'&&role!='biker')throw Exception('هذا الحساب ليس حساب مدير مطعم أو سائق');\n    try { final push=await FirebaseMessaging.instance.getToken(); if(push!=null) await api.request('POST','/v1/device-tokens',body:{'token':push,'platform':'android'}); } catch (_) {}
     if(!mounted)return;
     Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>api.user!['role']=='restaurant'?const ManagerPage():const BikerPage()));
   }catch(e){setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
@@ -105,7 +105,7 @@ class _ManagerPageState extends State<ManagerPage>{
 class BikerPage extends StatefulWidget {const BikerPage({super.key});@override State<BikerPage> createState()=>_BikerPageState();}
 class _BikerPageState extends State<BikerPage>{
   Map<String,dynamic>? shift;StreamSubscription<Position>? gps;io.Socket? socket;String message='';bool busy=false;
-  @override void initState(){super.initState();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('shift:end_decision',(data){if(data is Map&&data['decision']=='approved'){gps?.cancel();}loadShift();});loadShift();}
+  @override void initState(){super.initState();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('shift:end_decision',(data){if(data is Map&&data['decision']=='approved'){gps?.cancel();}loadShift();});socket!.on('shift:due',(_)=>loadShift());loadShift();}
   Future<void> loadShift()async{try{final d=await api.request('GET','/v1/biker/shift');if(mounted)setState(()=>shift=d['shift']);if(d['shift']!=null&&['active','end_requested'].contains(d['shift']['status'])){await beginGps();}}catch(e){if(mounted)setState(()=>message=e.toString());}}
   Future<void> start()async{if(shift==null)return;try{await api.request('POST','/v1/biker/shifts/${shift!['id']}/start');await loadShift();}catch(e){if(mounted)setState(()=>message=e.toString());}}
   Future<void> beginGps()async{
@@ -124,7 +124,7 @@ class _BikerPageState extends State<BikerPage>{
     const SizedBox(height:18),
     if(shift!['status']=='awaiting_start')FilledButton(onPressed:start,child:const Text('بدء الشفت والتتبع')),
     if(shift!['status']=='scheduled')const Text('ينتظر موعد بداية الشفت'),
-    if(shift!['status']=='active')FilledButton(onPressed:busy?null:requestEnd,child:const Text('طلب إنهاء الشفت')),
+    if(shift!['status']=='active')... [FilledButton(onPressed:busy?null:requestEnd,child:const Text('طلب إنهاء الشفت')),OutlinedButton(onPressed:beginGps,child:const Text('إعادة تفعيل GPS'))],
     if(shift!['status']=='end_requested')const Text('طلبك بانتظار موافقة المدير'),
   ]))));
 }
