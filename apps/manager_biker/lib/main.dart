@@ -157,7 +157,7 @@ class _BikerPageState extends State<BikerPage>{
     final LocationSettings settings=defaultTargetPlatform==TargetPlatform.android
       ? AndroidSettings(
           accuracy:LocationAccuracy.high,
-          distanceFilter:10,
+          distanceFilter:0,
           intervalDuration:const Duration(seconds:10),
           foregroundNotificationConfig:const ForegroundNotificationConfig(
             notificationTitle:'ZadFood - تتبع الشفت',
@@ -167,7 +167,7 @@ class _BikerPageState extends State<BikerPage>{
             setOngoing:true,
           ),
         )
-      : const LocationSettings(accuracy:LocationAccuracy.high,distanceFilter:10);
+      : const LocationSettings(accuracy:LocationAccuracy.high,distanceFilter:0);
     gps=Geolocator.getPositionStream(locationSettings:settings).listen((p)async{
       try{
         await api.request('POST','/v1/biker/location',body:{
