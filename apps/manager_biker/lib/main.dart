@@ -75,7 +75,16 @@ Future<void> showAppSettings(BuildContext context) async {
     Navigator.pop(ctx);await clearSession();if(context.mounted)Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=>const LoginPage()),(route)=>false);
    }),
   ]),
-  actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))],
+  actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق')),
+          FilledButton(onPressed:()async{
+            try{
+              final result=await api.request('POST','/v1/restaurant/weather/notify');
+              if(ctx.mounted)Navigator.pop(ctx);
+              if(mounted){final count=result['sent']??0;ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(count==0?'لا توجد أمطار تستدعي التنبيه حالياً.':'تم إرسال تنبيه الطقس إلى '+count.toString()+' سائق.')));}
+            }catch(e){if(ctx.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر إرسال تنبيه الطقس: '+e.toString())));}
+          },child:const Text('فحص وإرسال تنبيه المطر')),
+        ],
  )));
 }
 
