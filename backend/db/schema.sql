@@ -23,16 +23,16 @@ CREATE TABLE IF NOT EXISTS printer_settings(restaurant_id uuid PRIMARY KEY REFER
 
 
 -- Restaurant-owned courier tracking and shift management (additive schema).
-CREATE TABLE IF NOT EXISTS IF NOT EXISTS restaurant_bikers (
+CREATE TABLE IF NOT EXISTS restaurant_bikers (
   restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
   biker_user_id uuid NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
   active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (restaurant_id, biker_user_id)
 );
-CREATE INDEX IF NOT EXISTS IF NOT EXISTS restaurant_bikers_restaurant_idx ON restaurant_bikers(restaurant_id, active);
+CREATE INDEX IF NOT EXISTS restaurant_bikers_restaurant_idx ON restaurant_bikers(restaurant_id, active);
 
-CREATE TABLE IF NOT EXISTS IF NOT EXISTS biker_shifts (
+CREATE TABLE IF NOT EXISTS biker_shifts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
   biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -46,10 +46,10 @@ CREATE TABLE IF NOT EXISTS IF NOT EXISTS biker_shifts (
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK (scheduled_end > scheduled_start)
 );
-CREATE INDEX IF NOT EXISTS IF NOT EXISTS biker_shifts_restaurant_time_idx ON biker_shifts(restaurant_id, scheduled_start DESC);
-CREATE INDEX IF NOT EXISTS IF NOT EXISTS biker_shifts_biker_time_idx ON biker_shifts(biker_user_id, scheduled_start DESC);
+CREATE INDEX IF NOT EXISTS biker_shifts_restaurant_time_idx ON biker_shifts(restaurant_id, scheduled_start DESC);
+CREATE INDEX IF NOT EXISTS biker_shifts_biker_time_idx ON biker_shifts(biker_user_id, scheduled_start DESC);
 
-CREATE TABLE IF NOT EXISTS IF NOT EXISTS shift_end_requests (
+CREATE TABLE IF NOT EXISTS shift_end_requests (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   shift_id uuid NOT NULL REFERENCES biker_shifts(id) ON DELETE CASCADE,
   restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
@@ -61,9 +61,9 @@ CREATE TABLE IF NOT EXISTS IF NOT EXISTS shift_end_requests (
   decided_at timestamptz,
   decided_by uuid REFERENCES users(id)
 );
-CREATE INDEX IF NOT EXISTS IF NOT EXISTS shift_end_requests_restaurant_idx ON shift_end_requests(restaurant_id, status, requested_at DESC);
+CREATE INDEX IF NOT EXISTS shift_end_requests_restaurant_idx ON shift_end_requests(restaurant_id, status, requested_at DESC);
 
-CREATE TABLE IF NOT EXISTS IF NOT EXISTS live_biker_locations (
+CREATE TABLE IF NOT EXISTS live_biker_locations (
   biker_user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
   shift_id uuid NOT NULL REFERENCES biker_shifts(id) ON DELETE CASCADE,
@@ -75,4 +75,4 @@ CREATE TABLE IF NOT EXISTS IF NOT EXISTS live_biker_locations (
   movement_state text NOT NULL DEFAULT 'moving' CHECK(movement_state IN ('moving','stopped','unknown')),
   recorded_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS IF NOT EXISTS live_biker_locations_restaurant_idx ON live_biker_locations(restaurant_id, recorded_at DESC);
+CREATE INDEX IF NOT EXISTS live_biker_locations_restaurant_idx ON live_biker_locations(restaurant_id, recorded_at DESC);
