@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:local_auth/local_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -19,6 +21,8 @@ String baghdadDisplay(String value) => tz.TZDateTime.from(DateTime.parse(value),
 
 const apiBase = String.fromEnvironment('TRACK_BIKER_API', defaultValue: 'https://zadfood-api-production.up.railway.app');
 const appMode = String.fromEnvironment('APP_MODE', defaultValue: 'all');
+const secureStore = FlutterSecureStorage();
+final localAuth = LocalAuthentication();
 Future<void> main() async { WidgetsFlutterBinding.ensureInitialized(); tzdata.initializeTimeZones(); await Firebase.initializeApp(); await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true); runApp(const ZadFoodApp()); }
 
 class ZadFoodApp extends StatelessWidget {
@@ -44,6 +48,30 @@ class Api {
   }
 }
 final api=Api();
+Widget homeForRole() => api.user?['role']=='restaurant'?const ManagerPage():api.user?['role']=='admin'?const AdminPage():const BikerPage();
+Future<void> persistSession() async { if(api.token!=null) await secureStore.write(key:'track_session_token',value:api.token); }
+Future<void> clearSession() async { await secureStore.delete(key:'track_session_token'); api.token=null;api.user=null; }
+Future<void> showAppSettings(BuildContext context) async {
+ bool biometric=(await secureStore.read(key:'biometric_login_enabled'))=='true';
+ bool supported=false;
+ try { supported=await localAuth.isDeviceSupported() && await localAuth.canCheckBiometrics; } catch (_) {}
+ if(!context.mounted)return;
+ await showDialog<void>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setDialog)=>AlertDialog(
+  title:const Text('إعدادات الحساب'),
+  content:Column(mainAxisSize:MainAxisSize.min,children:[
+   SwitchListTile(value:biometric,title:const Text('تفعيل الدخول بالبصمة أو الوجه'),subtitle:Text(supported?'استخدم وسيلة الحماية المسجلة في هاتفك.':'هذا الهاتف لا يدعم التحقق البيومتري حالياً.'),onChanged:supported?(value)async{
+    if(value){try{final ok=await localAuth.authenticate(localizedReason:'تأكيد تفعيل الدخول البيومتري');if(!ok)return;}catch(_){return;}}
+    await secureStore.write(key:'biometric_login_enabled',value:value?'true':'false');
+    setDialog(()=>biometric=value);
+   }:null),
+   const Divider(),
+   ListTile(leading:const Icon(Icons.logout,color:Colors.red),title:const Text('تسجيل الخروج'),onTap:()async{
+    Navigator.pop(ctx);await clearSession();if(context.mounted)Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=>const LoginPage()),(route)=>false);
+   }),
+  ]),
+  actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))],
+ )));
+}
 
 Future<void> showChangePasswordDialog(BuildContext context)async{
  final old=TextEditingController(),next=TextEditingController(),confirm=TextEditingController();bool busy=false;String? error;
@@ -68,24 +96,42 @@ Future<void> showChangePasswordDialog(BuildContext context)async{
 
 class LoginPage extends StatefulWidget { const LoginPage({super.key}); @override State<LoginPage> createState()=>_LoginPageState(); }
 class _LoginPageState extends State<LoginPage>{
-  final username=TextEditingController(),password=TextEditingController(); bool busy=false; String? error;
+  final username=TextEditingController(),password=TextEditingController(); bool busy=false; String? error;bool hasSavedSession=false;bool restoring=true;
+  @override void initState(){super.initState();restoreSession();}
+  Future<void> restoreSession()async{
+    try{
+      final saved=await secureStore.read(key:'track_session_token');
+      if(saved==null||saved.isEmpty){if(mounted)setState(()=>restoring=false);return;}
+      hasSavedSession=true;api.token=saved;
+      if((await secureStore.read(key:'biometric_login_enabled'))=='true'){
+        final ok=await localAuth.authenticate(localizedReason:'تأكيد هويتك لفتح Track');
+        if(!ok){if(mounted)setState(()=>restoring=false);return;}
+      }
+      final d=await api.request('GET','/v1/auth/session');
+      api.user=Map<String,dynamic>.from(d['user']);
+      final role=api.user!['role'];
+      if((appMode=='driver'&&role!='biker')||(appMode=='manager'&&role=='biker'))throw Exception('نوع الحساب غير مناسب لهذا التطبيق');
+      if(mounted)Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>homeForRole()));
+    }catch(_){await clearSession();if(mounted)setState(()=>{hasSavedSession=false,restoring=false});}
+  }
   Future<void> login() async {setState(()=>{busy=true,error=null});try{
     final d=await api.request('POST','/v1/auth/login',body:{'username':username.text.trim(),'password':password.text});
-    api.token=d['token'];api.user=Map<String,dynamic>.from(d['user']);
+    api.token=d['token'];api.user=Map<String,dynamic>.from(d['user']);await persistSession();
     final role=api.user!['role'];
     if(role!='restaurant'&&role!='biker'&&role!='admin')throw Exception('نوع الحساب غير مدعوم');
     if(appMode=='driver'&&role!='biker')throw Exception('هذا التطبيق مخصص لحسابات السائقين فقط');
     if(appMode=='manager'&&role=='biker')throw Exception('استخدم تطبيق Track Biker المخصص للسائقين');
     try { final push=await FirebaseMessaging.instance.getToken(); if(push!=null) await api.request('POST','/v1/device-tokens',body:{'token':push,'platform':'android'}); } catch (_) {}
     if(!mounted)return;
-    Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>api.user!['role']=='restaurant'?const ManagerPage():api.user!['role']=='admin'?const AdminPage():const BikerPage()));
+    Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>homeForRole()));
   }catch(e){setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
   @override Widget build(BuildContext context)=>Scaffold(body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:420),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     const Icon(Icons.delivery_dining,size:70,color:Color(0xff176b4d)),const SizedBox(height:12),Text(appMode=='driver'?'Track Biker':'Track Manager',textAlign:TextAlign.center,style:const TextStyle(fontSize:30,fontWeight:FontWeight.bold)),Text(appMode=='driver'?'تطبيق السائقين وتتبع الشفت':'إدارة المطاعم ومراقبة السائقين',textAlign:TextAlign.center),const SizedBox(height:28),
     TextField(controller:username,decoration:const InputDecoration(labelText:'اسم المستخدم',border:OutlineInputBorder())),const SizedBox(height:12),
     TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة المرور',border:OutlineInputBorder())),
     if(error!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(error!,style:const TextStyle(color:Colors.red))),
-    const SizedBox(height:20),FilledButton(onPressed:busy?null:login,child:Text(busy?'جارٍ الدخول...':'تسجيل الدخول')),
+    const SizedBox(height:20),FilledButton(onPressed:busy||restoring?null:login,child:Text(busy?'جارٍ الدخول...':'تسجيل الدخول')),
+    if(hasSavedSession&&!restoring)Padding(padding:const EdgeInsets.only(top:10),child:OutlinedButton.icon(onPressed:busy?null:()async{try{final ok=await localAuth.authenticate(localizedReason:'تأكيد هويتك لفتح Track');if(!ok)return;api.token=await secureStore.read(key:'track_session_token');final d=await api.request('GET','/v1/auth/session');api.user=Map<String,dynamic>.from(d['user']);if(context.mounted)Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>homeForRole()));}catch(e){if(mounted)setState(()=>error=e.toString());}},icon:const Icon(Icons.fingerprint),label:const Text('الدخول بالبصمة أو الوجه'))),
   ])))));
 }
 
@@ -109,7 +155,7 @@ class _AdminPageState extends State<AdminPage>{
   Future<void> createManager()async{if(selected==null){setState(()=>error='اختر المطعم أولاً');return;}setState(()=>{busy=true,error=null});try{final d=await api.request('POST','/v1/admin/restaurants/$selected/manager',body:{'fullName':name.text.trim(),'username':username.text.trim(),'password':password.text});if(mounted){setState(()=>error='تم إنشاء حساب صاحب المطعم بنجاح');name.clear();username.clear();password.clear();await load();}}catch(e){if(mounted)setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
   @override Widget build(BuildContext context){
     final shown=restaurants.where((r)=>(r['name']??'').toString().toLowerCase().contains(search.toLowerCase())).toList();
-    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff082b55),foregroundColor:Colors.white,title:const Text('Track Manager • المدير العام',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:()=>showChangePasswordDialog(context),icon:const Icon(Icons.lock_reset_rounded),tooltip:'تغيير كلمة المرور'),IconButton(onPressed:load,icon:const Icon(Icons.refresh),tooltip:'تحديث')]),
+    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff082b55),foregroundColor:Colors.white,title:const Text('Track Manager • المدير العام',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:()=>showChangePasswordDialog(context),icon:const Icon(Icons.lock_reset_rounded),tooltip:'تغيير كلمة المرور'),IconButton(onPressed:()=>showAppSettings(context),icon:const Icon(Icons.settings),tooltip:'الإعدادات'),IconButton(onPressed:load,icon:const Icon(Icons.refresh),tooltip:'تحديث')]),
       body:ListView(padding:const EdgeInsets.all(16),children:[
         Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff0b3d2e),Color(0xff176b4d)]),borderRadius:BorderRadius.circular(22)),child:Row(children:[const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('مرحباً بك في Track Biker',style:TextStyle(color:Colors.white70)),SizedBox(height:6),Text('إدارة المنصة',style:TextStyle(color:Colors.white,fontSize:24,fontWeight:FontWeight.bold)),Text('تحكم بالمطاعم وحسابات أصحابها',style:TextStyle(color:Colors.white70))])),Container(width:58,height:58,decoration:BoxDecoration(color:Colors.white.withOpacity(.14),borderRadius:BorderRadius.circular(18)),child:const Icon(Icons.admin_panel_settings_rounded,color:Color(0xffffd36a),size:34))])),
         const SizedBox(height:14),
@@ -200,7 +246,7 @@ class _ManagerPageState extends State<ManagerPage>{
   @override void dispose(){timer?.cancel();socket?.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     final points=locations.where((x)=>x['latitude']!=null&&x['longitude']!=null).toList();
-    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff082b55),foregroundColor:Colors.white,title:const Text('Track Manager • المطعم',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:()=>showChangePasswordDialog(context),tooltip:'تغيير كلمة المرور',icon:const Icon(Icons.lock_reset_rounded)),IconButton(onPressed:addBiker,tooltip:'إضافة سائق',icon:const Icon(Icons.person_add_alt_1_rounded)),IconButton(onPressed:addShift,tooltip:'جدولة شفت',icon:const Icon(Icons.add_alarm_rounded))]),
+    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff082b55),foregroundColor:Colors.white,title:const Text('Track Manager • المطعم',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:()=>showChangePasswordDialog(context),tooltip:'تغيير كلمة المرور',icon:const Icon(Icons.lock_reset_rounded)),IconButton(onPressed:()=>showAppSettings(context),tooltip:'الإعدادات',icon:const Icon(Icons.settings)),IconButton(onPressed:addBiker,tooltip:'إضافة سائق',icon:const Icon(Icons.person_add_alt_1_rounded)),IconButton(onPressed:addShift,tooltip:'جدولة شفت',icon:const Icon(Icons.add_alarm_rounded))]),
       body:ListView(padding:const EdgeInsets.all(14),children:[
         Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff0b3d2e),Color(0xff176b4d)]),borderRadius:BorderRadius.circular(20)),child:Row(children:[const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('مساحة عملك',style:TextStyle(color:Colors.white70)),SizedBox(height:5),Text('إدارة المطعم',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.bold)),Text('إدارة ومراقبة السائقين مباشرة',style:TextStyle(color:Colors.white70))])),Container(width:54,height:54,decoration:BoxDecoration(color:Colors.white.withOpacity(.15),borderRadius:BorderRadius.circular(16)),child:const Icon(Icons.storefront_rounded,color:Color(0xffffd36a),size:30))])),
         const SizedBox(height:12),Row(children:[Expanded(child:_managerStat('سائقون على الخريطة','${points.length}',Icons.delivery_dining_rounded)),const SizedBox(width:8),Expanded(child:_managerStat('طلبات إنهاء الشفت','${requests.length}',Icons.assignment_turned_in_rounded)),const SizedBox(width:8),Expanded(child:_managerStat('الشفتات','${shifts.length}',Icons.schedule_rounded))]),
