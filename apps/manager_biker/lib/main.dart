@@ -30,7 +30,22 @@ const apiBase = String.fromEnvironment('TRACK_BIKER_API', defaultValue: 'https:/
 const appMode = String.fromEnvironment('APP_MODE', defaultValue: 'all');
 const secureStore = FlutterSecureStorage();
 final localAuth = LocalAuthentication();
-Future<void> main() async { WidgetsFlutterBinding.ensureInitialized(); tzdata.initializeTimeZones(); await Firebase.initializeApp(); await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true); runApp(const ZadFoodApp()); }
+final localNotifications = FlutterLocalNotificationsPlugin();
+const alertChannel = AndroidNotificationChannel('zadfood_orders','تنبيهات Track',description:'تنبيهات الشفت والسلامة والمحادثات',importance:Importance.max,playSound:true);
+Future<void> main() async {
+ WidgetsFlutterBinding.ensureInitialized();
+ tzdata.initializeTimeZones();
+ await Firebase.initializeApp();
+ await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true);
+ await localNotifications.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher')));
+ await localNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(alertChannel);
+ FirebaseMessaging.onMessage.listen((message){
+  final title=message.notification?.title??'تنبيه Track';
+  final body=message.notification?.body??'لديك تحديث جديد';
+  localNotifications.show(message.hashCode,title,body,NotificationDetails(android:AndroidNotificationDetails(alertChannel.id,alertChannel.name,channelDescription:alertChannel.description,importance:Importance.max,priority:Priority.high,playSound:true)));
+ });
+ runApp(const ZadFoodApp());
+}
 
 class ZadFoodApp extends StatelessWidget {
   const ZadFoodApp({super.key});
