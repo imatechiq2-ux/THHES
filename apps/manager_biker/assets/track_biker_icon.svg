@@ -1,27 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<defs>
- <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#06234c"/><stop offset="1" stop-color="#020817"/></linearGradient>
- <linearGradient id="red" x2="0" y2="1"><stop stop-color="#ff2929"/><stop offset="1" stop-color="#c90018"/></linearGradient>
- <linearGradient id="blue" x2="0" y2="1"><stop stop-color="#1685ed"/><stop offset="1" stop-color="#07336e"/></linearGradient>
-</defs>
-<rect width="512" height="512" rx="92" fill="url(#bg)"/>
-<g fill="none" stroke="#28609a" stroke-width="7" opacity=".42"><path d="M-20 110 532 300M-20 220 532 410M40 -20 260 532M220 -20 440 532M-20 390 532 170"/></g>
-<circle cx="250" cy="185" r="145" fill="url(#red)" stroke="#f4f7ff" stroke-width="5"/>
-<circle cx="250" cy="185" r="105" fill="#06152c" stroke="#050b19" stroke-width="9"/>
-<circle cx="250" cy="185" r="91" fill="url(#blue)"/>
-<path d="M165 211h170v-31h-35v-23h-28v23h-23v-52l-29 17v35h-20v-48l-32-12v60h-3Z" fill="#05295a"/>
-<path d="M440 78c-17 0-30 13-30 30 0 23 30 54 30 54s30-31 30-54c0-17-13-30-30-30Z" fill="#ff2929"/><circle cx="440" cy="108" r="10" fill="#07172e"/>
-<path d="M426 158c-62 22-85 36-68 53 13 13 65 18 42 40-17 17-51 25-73 35" fill="none" stroke="#ffbd16" stroke-width="10" stroke-linecap="round"/>
-<g stroke="#fff" stroke-width="7" stroke-linejoin="round">
- <circle cx="166" cy="338" r="46" fill="#06101f"/><circle cx="350" cy="338" r="46" fill="#06101f"/>
- <circle cx="166" cy="338" r="22" fill="#14365d"/><circle cx="350" cy="338" r="22" fill="#14365d"/>
- <path d="m166 338 62-72 59 72h63l-51-87h-51l-82 87m62-72-18-34h-37" fill="none"/>
-</g>
-<path d="m185 230 51-17 43 30-10 49-77 6-27-28Z" fill="#111b2d" stroke="#f5f7ff" stroke-width="7"/>
-<path d="m202 235 66 8 25 24-13 35-84-7-20-21Z" fill="url(#red)" stroke="#fff" stroke-width="5"/>
-<path d="M223 260c-8-26 10-46 32-46 20 0 34 15 31 35l-12 24-34 7Z" fill="#0a1222" stroke="#fff" stroke-width="7"/>
-<path d="m246 280 51 10 35 31-16 18-50-23-30 24-22-15Z" fill="#121d30" stroke="#fff" stroke-width="7"/>
-<path d="M70 402 Q250 352 442 402" fill="none" stroke="#f32835" stroke-width="12"/>
-<path d="M100 420 Q250 387 405 420" fill="none" stroke="#fff" stroke-width="5"/>
-<text x="256" y="463" text-anchor="middle" font-family="Arial,sans-serif" font-size="43" font-style="italic" font-weight="900" fill="#fff">TRACK <tspan fill="#ff202b">BIKER</tspan></text>
-</svg>
+<defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#0e9f6e"/><stop offset="1" stop-color="#064e3b"/></linearGradient><linearGradient id="l" x2="1" y2="1"><stop stop-color="#d9f99d"/><stop offset="1" stop-color="#65a30d"/></linearGradient></defs>
+<rect width="512" height="512" rx="112" fill="#f0fdf4"/><circle cx="256" cy="230" r="174" fill="url(#g)"/><circle cx="256" cy="230" r="144" fill="none" stroke="#bbf7d0" stroke-width="8" opacity=".8"/>
+<g fill="none" stroke="#fff" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"><circle cx="157" cy="315" r="45"/><circle cx="358" cy="315" r="45"/><path d="m157 315 77-99 69 99h55l-60-108h-58l-83 108m77-99-27-48h-40"/></g>
+<path d="M215 202h110v-28h-27v-30h-29v30h-54v28Z" fill="url(#l)"/><path d="M215 202h110l-17 69H202Z" fill="#d9f99d"/><path d="M233 271h90l-13 24h-99Z" fill="#65a30d"/>
+<text x="256" y="448" text-anchor="middle" font-family="Arial,sans-serif" font-size="46" font-weight="900" fill="#064e3b">TRACK BIKER</text></svg>
