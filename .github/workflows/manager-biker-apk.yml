@@ -69,21 +69,24 @@ jobs:
           # flutter_local_notifications needs Java core-library desugaring.
           gradle_text = gradle.read_text()
           if "isCoreLibraryDesugaringEnabled = true" not in gradle_text:
-              gradle_text = re.sub(
-                  r'(compileOptions\\s*\\{)',
-                  r'\\1\\n        isCoreLibraryDesugaringEnabled = true',
+              gradle_text, count = re.subn(
+                  r'(compileOptions\s*\{)',
+                  r'\1\n        isCoreLibraryDesugaringEnabled = true',
                   gradle_text,
                   count=1,
               )
+              if count == 0:
+                  raise SystemExit("compileOptions block not found in generated Gradle file")
           if "coreLibraryDesugaring(" not in gradle_text:
-              if "dependencies {" in gradle_text:
-                  gradle_text = gradle_text.replace(
-                      "dependencies {",
-                      'dependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")',
-                      1,
+              if re.search(r'\ndependencies\s*\{', gradle_text):
+                  gradle_text = re.sub(
+                      r'(\ndependencies\s*\{)',
+                      r'\1\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")',
+                      gradle_text,
+                      count=1,
                   )
               else:
-                  gradle_text += '\\ndependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\\n}\\n'
+                  gradle_text += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
           gradle.write_text(gradle_text)
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")
