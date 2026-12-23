@@ -106,6 +106,12 @@ jobs:
         run: |
           flutter build apk --release --dart-define=APP_MODE=driver --dart-define=TRACK_BIKER_API=https://zadfood-api-production.up.railway.app
           cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/track-biker-driver.apk
+      - name: Apply Track Manager blue launcher icon
+        working-directory: apps/manager_biker
+        run: |
+          rsvg-convert -w 1024 -h 1024 -o assets/track_manager_icon.png assets/track_manager_icon.svg
+          sed -i 's#assets/track_biker_icon.png#assets/track_manager_icon.png#g' pubspec.yaml
+          dart run flutter_launcher_icons
       - name: Build Track Manager APK
         working-directory: apps/manager_biker
         shell: bash
