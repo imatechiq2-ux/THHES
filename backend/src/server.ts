@@ -136,10 +136,10 @@ app.post("/v1/orders/:id/status",auth,async(req:any,res)=>{
 
 
 app.post("/v1/admin/restaurants",auth,roles("admin"),async(req:any,res)=>{
- const parsed=z.object({name:z.string().min(2).max(120),description:z.string().max(500).optional(),phone:z.string().max(20).optional(),addressText:z.string().max(300).optional()}).safeParse(req.body);
+ const parsed=z.object({name:z.string().min(2).max(120),description:z.string().max(500).optional(),phone:z.string().max(20).optional(),addressText:z.string().max(300).optional(),latitude:z.number().min(-90).max(90).optional(),longitude:z.number().min(-180).max(180).optional()}).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:"invalid_payload",details:parsed.error.flatten()});
  try{
-  const q=await pool.query("insert into restaurants(owner_user_id,name,description,phone,address_text) values($1,$2,$3,$4,$5) returning id,name,owner_user_id,active,phone,address_text,created_at",[req.user.sub,parsed.data.name.trim(),parsed.data.description?.trim()||null,parsed.data.phone?.trim()||null,parsed.data.addressText?.trim()||null]);
+  const q=await pool.query("insert into restaurants(owner_user_id,name,description,phone,address_text,latitude,longitude) values($1,$2,$3,$4,$5,$6,$7) returning id,name,owner_user_id,active,phone,address_text,latitude,longitude,created_at",[req.user.sub,parsed.data.name.trim(),parsed.data.description?.trim()||null,parsed.data.phone?.trim()||null,parsed.data.addressText?.trim()||null,parsed.data.latitude??null,parsed.data.longitude??null]);
   res.status(201).json({restaurant:q.rows[0]});
  }catch(e:any){res.status(500).json({error:"restaurant_create_failed"});}
 });
@@ -320,6 +320,20 @@ app.post("/v1/biker/alerts/:id/acknowledge",auth,roles("biker"),async(req:any,re
  const q=await pool.query("update biker_alerts set acknowledged_at=now() where id=$1 and biker_user_id=$2 returning id,acknowledged_at",[req.params.id,req.user.sub]);
  if(!q.rowCount)return res.status(404).json({error:"alert_not_found"});
  res.json({acknowledged:true,alert:q.rows[0]});
+});
+app.get("/v1/restaurant/weather",auth,roles("restaurant"),async(req:any,res)=>{
+ const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const r=await pool.query("select latitude,longitude,name from restaurants where id=$1 and active=true",[restaurantId]);
+ if(!r.rowCount||r.rows[0].latitude==null||r.rows[0].longitude==null)return res.status(409).json({error:"restaurant_location_required"});
+ try{
+  const lat=Number(r.rows[0].latitude),lon=Number(r.rows[0].longitude);
+  const url="https://api.open-meteo.com/v1/forecast?latitude="+encodeURIComponent(lat)+"&longitude="+encodeURIComponent(lon)+"&current=precipitation,rain,showers,weather_code,wind_speed_10m&hourly=precipitation_probability&forecast_days=1&timezone=Asia%2FBaghdad";
+  const response=await fetch(url,{signal:AbortSignal.timeout(8000)});
+  if(!response.ok)throw new Error("weather_provider_unavailable");
+  const data:any=await response.json();
+  if(!data.current||!data.current.time)throw new Error("weather_data_unavailable");
+  return res.json({source:"Open-Meteo",restaurantName:r.rows[0].name,latitude:lat,longitude:lon,observedAt:data.current.time,current:data.current,hourly:data.hourly?{time:data.hourly.time.slice(0,8),precipitation_probability:data.hourly.precipitation_probability.slice(0,8)}:null});
+ }catch(error){console.error("Weather provider request failed",error);return res.status(502).json({error:"weather_provider_unavailable"});}
 });
 app.get("/v1/restaurant/alerts",auth,roles("restaurant"),async(req:any,res)=>{
  const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
