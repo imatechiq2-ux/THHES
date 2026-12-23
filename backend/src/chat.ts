@@ -129,13 +129,6 @@ export function registerChatRoutes(
     if (!Number.isSafeInteger(before) || before < 1) {
       return res.status(400).json({ error: "invalid_cursor" });
     }
-    const q = await pool.query(
-      `select m.id,m.sender_user_id,u.full_name as sender_name,m.message_type,m.body,m.media_path,
-              m.created_at,m.delivered_at,m.read_at
-         from chat_messages m join users u on u.id=m.sender_user_id
-        where m.conversation_id=$1 and m.id<$2 order by m.id desc limit $3`,
-      [conversation.id, before, limit],
-    );
     await pool.query(
       "update chat_messages set delivered_at=coalesce(delivered_at,now()) where conversation_id=$1 and sender_user_id<>$2 and delivered_at is null",
       [conversation.id, user.sub],
@@ -143,6 +136,13 @@ export function registerChatRoutes(
     await pool.query(
       "update chat_messages set read_at=coalesce(read_at,now()) where conversation_id=$1 and sender_user_id<>$2 and read_at is null",
       [conversation.id, user.sub],
+    );
+    const q = await pool.query(
+      `select m.id,m.sender_user_id,u.full_name as sender_name,m.message_type,m.body,m.media_path,
+              m.created_at,m.delivered_at,m.read_at
+         from chat_messages m join users u on u.id=m.sender_user_id
+        where m.conversation_id=$1 and m.id<$2 order by m.id desc limit $3`,
+      [conversation.id, before, limit],
     );
     io.to(`chat:${conversation.id}`).emit("chat:read", {
       conversationId: conversation.id, readerUserId: user.sub,
