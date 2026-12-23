@@ -16,15 +16,16 @@ final baghdad = tz.getLocation('Asia/Baghdad');
 DateTime baghdadNow() => tz.TZDateTime.now(baghdad);
 String baghdadDisplay(String value) => tz.TZDateTime.from(DateTime.parse(value), baghdad).toString().substring(0,16);
 
-const apiBase = String.fromEnvironment('Track Biker_API', defaultValue: 'https://zadfood-api-production.up.railway.app');
+const apiBase = String.fromEnvironment('TRACK_BIKER_API', defaultValue: 'https://zadfood-api-production.up.railway.app');
+const appMode = String.fromEnvironment('APP_MODE', defaultValue: 'all');
 Future<void> main() async { WidgetsFlutterBinding.ensureInitialized(); tzdata.initializeTimeZones(); await Firebase.initializeApp(); await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true); runApp(const ZadFoodApp()); }
 
 class ZadFoodApp extends StatelessWidget {
   const ZadFoodApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false, title: 'Track Manager',
-    theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff1769c2)),useMaterial3: true),
+    debugShowCheckedModeBanner: false, title: appMode=='driver'?'Track Biker':'Track Manager',
+    theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: appMode=='driver'?const Color(0xff176b4d):const Color(0xff1769c2)),useMaterial3: true),
     home: const LoginPage(),
   );
 }
@@ -72,12 +73,14 @@ class _LoginPageState extends State<LoginPage>{
     api.token=d['token'];api.user=Map<String,dynamic>.from(d['user']);
     final role=api.user!['role'];
     if(role!='restaurant'&&role!='biker'&&role!='admin')throw Exception('نوع الحساب غير مدعوم');
+    if(appMode=='driver'&&role!='biker')throw Exception('هذا التطبيق مخصص لحسابات السائقين فقط');
+    if(appMode=='manager'&&role=='biker')throw Exception('استخدم تطبيق Track Biker المخصص للسائقين');
     try { final push=await FirebaseMessaging.instance.getToken(); if(push!=null) await api.request('POST','/v1/device-tokens',body:{'token':push,'platform':'android'}); } catch (_) {}
     if(!mounted)return;
     Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>api.user!['role']=='restaurant'?const ManagerPage():api.user!['role']=='admin'?const AdminPage():const BikerPage()));
   }catch(e){setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
   @override Widget build(BuildContext context)=>Scaffold(body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:420),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    const Icon(Icons.delivery_dining,size:70,color:Color(0xff176b4d)),const SizedBox(height:12),const Text('Track Manager',textAlign:TextAlign.center,style:TextStyle(fontSize:30,fontWeight:FontWeight.bold)),const Text('إدارة المطعم وتتبع السائقين',textAlign:TextAlign.center),const SizedBox(height:28),
+    const Icon(Icons.delivery_dining,size:70,color:Color(0xff176b4d)),const SizedBox(height:12),Text(appMode=='driver'?'Track Biker':'Track Manager',textAlign:TextAlign.center,style:const TextStyle(fontSize:30,fontWeight:FontWeight.bold)),Text(appMode=='driver'?'تطبيق السائقين وتتبع الشفت':'إدارة المطاعم ومراقبة السائقين',textAlign:TextAlign.center),const SizedBox(height:28),
     TextField(controller:username,decoration:const InputDecoration(labelText:'اسم المستخدم',border:OutlineInputBorder())),const SizedBox(height:12),
     TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة المرور',border:OutlineInputBorder())),
     if(error!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(error!,style:const TextStyle(color:Colors.red))),
