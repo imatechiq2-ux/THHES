@@ -200,6 +200,29 @@ class _ManagerPageState extends State<ManagerPage>{
       if(mounted)await Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatPage(conversationId:conv['id'].toString(),title:(biker['full_name']??'السائق').toString(),restaurantId:conv['restaurant_id'].toString(),bikerUserId:biker['id'].toString())));
     }catch(e){if(mounted)setState(()=>error=e.toString());}
   }
+  Future<void> checkWeather()async{
+    try{
+      final d=await api.request('GET','/v1/restaurant/weather');
+      final current=Map<String,dynamic>.from(d['current']);
+      final hourly=Map<String,dynamic>.from(d['hourly']??{});
+      final probs=List<dynamic>.from(hourly['precipitation_probability']??[]);
+      final maxProb=probs.isEmpty?0:probs.map((v)=>int.tryParse(v.toString())??0).reduce((x,y)=>x>y?x:y);
+      if(!mounted)return;
+      showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+        title:const Text('حالة الطقس عند المطعم'),
+        content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('المصدر: '+d['source'].toString()),
+          Text('وقت الرصد: '+current['time'].toString()),
+          Text('الأمطار الحالية: '+current['precipitation'].toString()+' ملم'),
+          Text('احتمال الأمطار خلال الساعات القادمة: '+maxProb.toString()+'%'),
+          Text('سرعة الرياح: '+current['wind_speed_10m'].toString()+' كم/س'),
+          const SizedBox(height:8),
+          const Text('هذه قراءة آلية من مصدر الطقس وليست إثباتاً على تقصير السائق.'),
+        ]),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))],
+      ));
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر فحص الطقس: '+e.toString())));}
+  }
   Future<void> addBiker()async{
     final name=TextEditingController(),username=TextEditingController(),password=TextEditingController();
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('إضافة سائق'),content:Column(mainAxisSize:MainAxisSize.min,children:[
@@ -259,7 +282,7 @@ class _ManagerPageState extends State<ManagerPage>{
   @override void dispose(){timer?.cancel();socket?.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     final points=locations.where((x)=>x['latitude']!=null&&x['longitude']!=null).toList();
-    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff082b55),foregroundColor:Colors.white,title:const Text('Track Manager • المطعم',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ChatInboxPage())),tooltip:'المحادثات',icon:const Icon(Icons.chat_bubble_outline)),IconButton(onPressed:()=>showChangePasswordDialog(context),tooltip:'تغيير كلمة المرور',icon:const Icon(Icons.lock_reset_rounded)),IconButton(onPressed:()=>showAppSettings(context),tooltip:'الإعدادات',icon:const Icon(Icons.settings)),IconButton(onPressed:addBiker,tooltip:'إضافة سائق',icon:const Icon(Icons.person_add_alt_1_rounded)),IconButton(onPressed:addShift,tooltip:'جدولة شفت',icon:const Icon(Icons.add_alarm_rounded))]),
+    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff082b55),foregroundColor:Colors.white,title:const Text('Track Manager • المطعم',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ChatInboxPage())),tooltip:'المحادثات',icon:const Icon(Icons.chat_bubble_outline)),IconButton(onPressed:()=>showChangePasswordDialog(context),tooltip:'تغيير كلمة المرور',icon:const Icon(Icons.lock_reset_rounded)),IconButton(onPressed:()=>showAppSettings(context),tooltip:'الإعدادات',icon:const Icon(Icons.settings)),IconButton(onPressed:checkWeather,tooltip:'فحص الطقس المباشر',icon:const Icon(Icons.cloud_outlined)),IconButton(onPressed:addBiker,tooltip:'إضافة سائق',icon:const Icon(Icons.person_add_alt_1_rounded)),IconButton(onPressed:addShift,tooltip:'جدولة شفت',icon:const Icon(Icons.add_alarm_rounded))]),
       body:ListView(padding:const EdgeInsets.all(14),children:[
         Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff0b3d2e),Color(0xff176b4d)]),borderRadius:BorderRadius.circular(20)),child:Row(children:[const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('مساحة عملك',style:TextStyle(color:Colors.white70)),SizedBox(height:5),Text('إدارة المطعم',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.bold)),Text('إدارة ومراقبة السائقين مباشرة',style:TextStyle(color:Colors.white70))])),Container(width:54,height:54,decoration:BoxDecoration(color:Colors.white.withOpacity(.15),borderRadius:BorderRadius.circular(16)),child:const Icon(Icons.storefront_rounded,color:Color(0xffffd36a),size:30))])),
         const SizedBox(height:12),Row(children:[Expanded(child:_managerStat('سائقون على الخريطة','${points.length}',Icons.delivery_dining_rounded)),const SizedBox(width:8),Expanded(child:_managerStat('طلبات إنهاء الشفت','${requests.length}',Icons.assignment_turned_in_rounded)),const SizedBox(width:8),Expanded(child:_managerStat('الشفتات','${shifts.length}',Icons.schedule_rounded))]),
