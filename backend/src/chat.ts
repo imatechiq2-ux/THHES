@@ -122,7 +122,7 @@ export function registerChatRoutes(
 
   app.get("/v1/chat/conversations/:id/messages", auth, async (req: Request, res: Response) => {
     const user = (req as AuthenticatedRequest).user;
-    const conversation = await canAccessConversation(pool, user, req.params.id);
+    const conversation = await canAccessConversation(pool, user, String(req.params.id));
     if (!conversation) return res.status(404).json({ error: "conversation_not_found" });
     const before = Number(req.query.before ?? Number.MAX_SAFE_INTEGER);
     const limit = Math.min(Math.max(Number(req.query.limit ?? 50), 1), 100);
