@@ -454,6 +454,16 @@ class _ManagerPageState extends State<ManagerPage>{
           leading:Icon(exists?Icons.verified_user:Icons.upload_file,color:exists?Colors.green:Colors.blue),
           title:Text(entry.value,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w700)),
           subtitle:Text(exists?'تم رفع الوثيقة':'لم يتم رفعها بعد'),
+          onTap:exists?()async{
+            try{
+              final signed=await api.request('POST','/v1/storage/download-url',body:{'path':found.first['storage_path']});
+              if(ctx.mounted)showDialog<void>(context:ctx,builder:(preview)=>AlertDialog(
+                title:Text(entry.value),
+                content:InteractiveViewer(child:Image.network(signed['signedUrl'],fit:BoxFit.contain,errorBuilder:(_,__,___)=>const Text('تعذر عرض الصورة'))),
+                actions:[TextButton(onPressed:()=>Navigator.pop(preview),child:const Text('إغلاق'))],
+              ));
+            }catch(e){if(ctx.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر فتح الوثيقة: $e')));}
+          }:null,
           trailing:IconButton(tooltip:exists?'استبدال الصورة':'رفع الصورة',icon:Icon(exists?Icons.edit:Icons.add_photo_alternate),onPressed:()async{
             await uploadEmployeeDocument(biker,entry.key);
             try{final d=await api.request('GET','/v1/restaurant/bikers/${biker['id']}/documents');docs=List<Map<String,dynamic>>.from(d['documents']);refresh((){});}catch(_){}
