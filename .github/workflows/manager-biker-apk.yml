@@ -1,7 +1,7 @@
 name: Build Track Biker APK
 on:
   push:
-    branches: [feature/manager-biker-tracking-shifts]
+    branches: [main, feature/manager-biker-tracking-shifts]
     paths:
       - 'apps/manager_biker/**'
       - 'backend/**'
