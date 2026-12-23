@@ -11,6 +11,7 @@ import { Server } from "socket.io";
 import { z } from "zod";
 import { pool } from "./db.js";
 import { notifyUser } from "./notifications.js";
+import { registerStorageRoutes } from "./storage.js";
 
 const app=express();
 const httpServer=createServer(app);
@@ -25,6 +26,7 @@ type Role="customer"|"restaurant"|"biker"|"admin";
 type Claims={sub:string;role:Role;restaurantId?:string};
 function auth(req:any,res:any,next:any){try{const h=req.headers.authorization??"";const token=h.startsWith("Bearer ")?h.slice(7):"";req.user=jwt.verify(token,secret) as unknown as Claims;next();}catch{return res.status(401).json({error:"unauthorized"});}}
 function roles(...allowed:Role[]){return (req:any,res:any,next:any)=>allowed.includes(req.user.role)?next():res.status(403).json({error:"forbidden"});}
+registerStorageRoutes(app, auth, pool);
 app.get("/health",(_req,res)=>res.json({ok:true,service:"track-biker-api",time:new Date().toISOString()}));
 app.post("/v1/device-tokens",auth,async(req:any,res)=>{
  const parsed=z.object({token:z.string().min(20),platform:z.enum(["android","ios"])}).safeParse(req.body);
