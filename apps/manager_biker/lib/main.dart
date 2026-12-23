@@ -363,6 +363,7 @@ class _AdminPageState extends State<AdminPage>{
 Widget _adminStat(String title,String value,IconData icon)=>Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16),border:Border.all(color:const Color(0xffdce8f7))),child:Row(children:[Icon(icon,color:const Color(0xff1769c2)),const SizedBox(width:9),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(value,style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),Text(title,style:const TextStyle(fontSize:12,color:Colors.black54))]))]));
 class ManagerPage extends StatefulWidget {const ManagerPage({super.key});@override State<ManagerPage> createState()=>_ManagerPageState();}
 class _ManagerPageState extends State<ManagerPage>{
+  final MapController mapController=MapController();
   List<Map<String,dynamic>> locations=[];List<Map<String,dynamic>> requests=[];List<Map<String,dynamic>> bikers=[];List<Map<String,dynamic>> shifts=[];List<Map<String,dynamic>> alerts=[];List<Map<String,dynamic>> reports=[];Timer? timer;io.Socket? socket;String? error;
   @override void initState(){super.initState();load();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:location',(data){if(data is Map){final incoming=Map<String,dynamic>.from(data);Map<String,dynamic>? biker;for(final item in bikers){if(item['id']==incoming['biker_user_id']){biker=item;break;}}final name=(incoming['biker_name']??incoming['full_name']??biker?['full_name']??'سائق').toString();incoming['biker_name']=name.isEmpty?'سائق':name;incoming['photo_url']??=biker?['photo_url'];if(mounted)setState(()=>locations=[...locations.where((x)=>x['biker_user_id']!=incoming['biker_user_id']),incoming]);}else{load();}});socket!.on('shift:end_request',(_)=>load());timer=Timer.periodic(const Duration(seconds:15),(_)=>load());}
   Future<void> load()async{try{final a=await api.request('GET','/v1/restaurant/live-locations');final b=await api.request('GET','/v1/restaurant/shift-end-requests');final c=await api.request('GET','/v1/restaurant/bikers');final d=await api.request('GET','/v1/restaurant/shifts');final e=await api.request('GET','/v1/restaurant/alerts');final f=await api.request('GET','/v1/restaurant/reports/shifts');if(mounted)setState(()=>{locations=List<Map<String,dynamic>>.from(a['locations']).map((loc){Map<String,dynamic>? matched;for(final candidate in List<Map<String,dynamic>>.from(c['bikers'])){if(candidate['id']==loc['biker_user_id']){matched=candidate;break;}}return {...loc,'photo_url':loc['photo_url']??matched?['photo_url']};}).toList(),requests=List<Map<String,dynamic>>.from(b['requests']),bikers=List<Map<String,dynamic>>.from(c['bikers']),shifts=List<Map<String,dynamic>>.from(d['shifts']),alerts=List<Map<String,dynamic>>.from(e['alerts']),reports=List<Map<String,dynamic>>.from(f['reports']),error=null});}catch(e){if(mounted)setState(()=>error=e.toString());}}
@@ -610,7 +611,9 @@ class _ManagerPageState extends State<ManagerPage>{
               height:330,
               clipBehavior:Clip.antiAlias,
               decoration:BoxDecoration(color:const Color(0xffe5ece8),borderRadius:BorderRadius.circular(22),border:Border.all(color:const Color(0xffdce7e0))),
-              child:FlutterMap(
+              child:Stack(children:[
+                FlutterMap(
+                mapController:mapController,
                 options:MapOptions(initialCenter:center,initialZoom:points.isEmpty?11:14,interactionOptions:const InteractionOptions(flags:InteractiveFlag.all)),
                 children:[
                   TileLayer(
@@ -629,8 +632,10 @@ class _ManagerPageState extends State<ManagerPage>{
                   RichAttributionWidget(attributions:[TextSourceAttribution(mapboxAccessToken.isNotEmpty?'© Mapbox © OpenStreetMap':'© OpenStreetMap',onTap:()=>{} )]),
                 ],
               ),
+                Positioned(right:12,bottom:12,child:FloatingActionButton.small(heroTag:'manager-map-center',onPressed:()=>mapController.move(center,points.isEmpty?11:14),tooltip:'توسيط الخريطة على السائقين',child:const Icon(Icons.my_location_rounded))),
+              ]),
             ),
-            const Padding(padding:EdgeInsets.only(top:7),child:Text('تظهر أسماء الشوارع والطرق عند تحميل طبقة الخريطة. اضغط تحديث لإعادة جلب مواقع السائقين.',style:TextStyle(fontSize:11,color:Colors.black54))),
+            const Padding(padding:EdgeInsets.only(top:7),child:Text('تظهر أسماء الشوارع والطرق عند تحميل طبقة الخريطة. استخدم زر تحديد الموقع للعودة إلى السائقين، والتحديث لجلب المواقع الجديدة.',style:TextStyle(fontSize:11,color:Colors.black54))),
             const SizedBox(height:20),
             Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
               const Text('السائقون المباشرون',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
@@ -723,6 +728,7 @@ class _ChatPageState extends State<ChatPage>{
 
 class BikerPage extends StatefulWidget {const BikerPage({super.key});@override State<BikerPage> createState()=>_BikerPageState();}
 class _BikerPageState extends State<BikerPage>{
+  final MapController mapController=MapController();
   Map<String,dynamic>? shift;Map<String,dynamic>? profile;List<Map<String,dynamic>> alerts=[];StreamSubscription<Position>? gps;io.Socket? socket;String message='';bool busy=false;DateTime? lastGpsSuccess;bool gpsConnected=false;Position? currentPosition;
   @override void initState(){super.initState();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:alert',(data){if(data is Map){final alert=Map<String,dynamic>.from(data);if(mounted)setState(()=>alerts=[alert,...alerts]);SystemSound.play(SystemSoundType.alert);if(mounted)showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(alert['title']??'تنبيه من الإدارة'),content:Text(alert['message']??''),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('حسناً'))]));}});socket!.on('shift:end_decision',(data){if(data is Map&&data['decision']=='approved'){gps?.cancel();}loadProfile();loadShift();});socket!.on('shift:due',(_)=>loadShift());socket!.on('shift:expired',(_){gps?.cancel();gps=null;loadShift();});loadShift();loadProfile();}
   Future<void> loadShift()async{try{final d=await api.request('GET','/v1/biker/shift');final a=await api.request('GET','/v1/biker/alerts');if(mounted)setState(()=>{shift=d['shift'],alerts=List<Map<String,dynamic>>.from(a['alerts'])});if(d['shift']!=null&&['active','end_requested'].contains(d['shift']['status'])&&gps==null){await beginGps();}}catch(e){if(mounted)setState(()=>message=e.toString());}}
@@ -850,14 +856,18 @@ class _BikerPageState extends State<BikerPage>{
               const Text('موقعي المباشر',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
               TextButton.icon(onPressed:beginGps,icon:const Icon(Icons.my_location),label:const Text('تحديث GPS')),
             ]),
-            if(currentPosition!=null)Container(height:270,clipBehavior:Clip.antiAlias,decoration:BoxDecoration(borderRadius:BorderRadius.circular(20)),child:FlutterMap(
+            if(currentPosition!=null)Container(height:270,clipBehavior:Clip.antiAlias,decoration:BoxDecoration(borderRadius:BorderRadius.circular(20)),child:Stack(children:[
+              FlutterMap(
+              mapController:mapController,
               options:MapOptions(initialCenter:LatLng(currentPosition!.latitude,currentPosition!.longitude),initialZoom:16,interactionOptions:const InteractionOptions(flags:InteractiveFlag.all)),
               children:[
                 TileLayer(urlTemplate:mapTiles,userAgentPackageName:'com.track_biker.driver',maxZoom:19),
                 MarkerLayer(markers:[Marker(point:LatLng(currentPosition!.latitude,currentPosition!.longitude),width:66,height:66,child:CircleAvatar(radius:28,backgroundColor:Colors.white,backgroundImage:photoOk?NetworkImage(photo):null,child:photoOk?null:const Icon(Icons.two_wheeler_rounded,color:Color(0xff176b4d),size:30)))]),
                 RichAttributionWidget(attributions:[TextSourceAttribution(mapboxAccessToken.isNotEmpty?'© Mapbox © OpenStreetMap':'© OpenStreetMap',onTap:()=>{})]),
               ],
-            )) else Container(height:170,decoration:BoxDecoration(color:const Color(0xffe5ece8),borderRadius:BorderRadius.circular(20)),child:const Center(child:Text('بانتظار تحديد موقع GPS...'))),
+              ),
+              Positioned(right:10,bottom:10,child:FloatingActionButton.small(heroTag:'biker-map-center',onPressed:()=>mapController.move(LatLng(currentPosition!.latitude,currentPosition!.longitude),16),tooltip:'العودة إلى موقعي',child:const Icon(Icons.my_location_rounded))),
+            ])) else Container(height:170,decoration:BoxDecoration(color:const Color(0xffe5ece8),borderRadius:BorderRadius.circular(20)),child:const Center(child:Text('بانتظار تحديد موقع GPS...'))),
             const SizedBox(height:10),
             Card(color:gpsConnected?const Color(0xffe8f5ec):const Color(0xfffff3e0),child:ListTile(leading:Icon(gpsConnected?Icons.gps_fixed:Icons.gps_off,color:gpsConnected?Colors.green:Colors.deepOrange),title:Text(gpsConnected?'الاتصال بالخادم يعمل':'تحقق من اتصال GPS والخادم'),subtitle:Text(lastGpsSuccess==null?'لم يصل تحديث موقع ناجح بعد':'آخر إرسال ناجح: ${lastGpsSuccess!.toLocal().toString().substring(11,19)}'))),
             if(message.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(message,style:const TextStyle(color:Colors.black54))),
