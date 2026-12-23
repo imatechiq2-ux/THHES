@@ -33,3 +33,24 @@ Use the repository root directory `backend` as the Railway service root and Dock
 - Automated tests, observability, privacy policy, terms, backups and load/security testing.
 
 The current code is a foundation, not a production-ready marketplace. Do not expose public signup as an admin or assign restaurant ownership from client input.
+
+
+## Manager and courier tracking branch
+The branch `feature/manager-biker-tracking-shifts` adds:
+- Admin-only restaurant manager account provisioning.
+- Restaurant-scoped courier account creation and assignment.
+- Shift scheduling using ISO-8601 instants; the app converts Baghdad wall-clock times with the `Asia/Baghdad` timezone database.
+- Automatic due-shift notification (30-second polling), courier start action, and manager-approved early end requests.
+- Latest GPS position, GPS-derived speed estimate and basic moving/stopped classification.
+- Restaurant-only live-location and shift-request endpoints.
+
+New endpoints:
+- `POST /v1/admin/restaurants/:restaurantId/manager`
+- `POST /v1/restaurant/bikers`, `GET /v1/restaurant/bikers`
+- `POST /v1/restaurant/shifts`, `GET /v1/restaurant/shifts`
+- `GET /v1/biker/shift`, `POST /v1/biker/shifts/:id/start`
+- `POST /v1/biker/shifts/:id/end-request`
+- `GET /v1/restaurant/shift-end-requests`, `POST /v1/restaurant/shift-end-requests/:id/decision`
+- `POST /v1/biker/location`, `GET /v1/restaurant/live-locations`
+
+The replacement Flutter client is currently a foreground-tracking foundation. Background GPS, Android foreground-service configuration, production notification validation, map traffic/road-closure provider, and end-to-end tests remain required before release. Do not delete the legacy app folders or deploy this branch until a real Android build and device test pass.
