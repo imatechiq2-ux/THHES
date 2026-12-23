@@ -12,6 +12,7 @@ import { z } from "zod";
 import { pool } from "./db.js";
 import { notifyUser } from "./notifications.js";
 import { registerStorageRoutes } from "./storage.js";
+import { registerChatRoutes } from "./chat.js";
 
 const app=express();
 const httpServer=createServer(app);
@@ -27,6 +28,7 @@ type Claims={sub:string;role:Role;restaurantId?:string};
 function auth(req:any,res:any,next:any){try{const h=req.headers.authorization??"";const token=h.startsWith("Bearer ")?h.slice(7):"";req.user=jwt.verify(token,secret) as unknown as Claims;next();}catch{return res.status(401).json({error:"unauthorized"});}}
 function roles(...allowed:Role[]){return (req:any,res:any,next:any)=>allowed.includes(req.user.role)?next():res.status(403).json({error:"forbidden"});}
 registerStorageRoutes(app, auth, pool);
+registerChatRoutes(app, auth, pool, io);
 app.get("/health",(_req,res)=>res.json({ok:true,service:"track-biker-api",time:new Date().toISOString()}));
 app.post("/v1/device-tokens",auth,async(req:any,res)=>{
  const parsed=z.object({token:z.string().min(20),platform:z.enum(["android","ios"])}).safeParse(req.body);
@@ -331,7 +333,21 @@ app.get("/v1/restaurant/live-locations",auth,roles("restaurant"),async(req:any,r
 });
 
 io.use((socket,next)=>{try{const token=socket.handshake.auth?.token;if(!token)return next(new Error("unauthorized"));socket.data.user=jwt.verify(token,secret) as unknown as Claims;next();}catch{return next(new Error("unauthorized"));}});
-io.on("connection",(socket)=>{const u=socket.data.user as Claims;socket.join(`user:${u.sub}`);if(u.restaurantId)socket.join(`restaurant:${u.restaurantId}`);const orderId=socket.handshake.auth?.orderId;if(typeof orderId==="string")socket.join(`order:${orderId}`);});
+io.on("connection",async(socket)=>{
+ const u=socket.data.user as Claims;
+ socket.join(`user:${u.sub}`);
+ if(u.restaurantId)socket.join(`restaurant:${u.restaurantId}`);
+ const orderId=socket.handshake.auth?.orderId;
+ if(typeof orderId==="string")socket.join(`order:${orderId}`);
+ try{
+  let q;
+  if(u.role==="admin")q=await pool.query("select id from chat_conversations where active=true");
+  else if(u.role==="restaurant")q=await pool.query("select c.id from chat_conversations c join restaurants r on r.id=c.restaurant_id where r.owner_user_id=$1 and r.active=true and c.active=true",[u.sub]);
+  else if(u.role==="biker")q=await pool.query("select id from chat_conversations where biker_user_id=$1 and restaurant_id=$2 and active=true",[u.sub,u.restaurantId??null]);
+  else q={rows:[]};
+  for(const row of q.rows)socket.join(`chat:${row.id}`);
+ }catch(error){console.error("Chat socket room authorization failed",error);}
+});
 
 // Promote due scheduled shifts and notify the assigned courier using Baghdad wall-clock schedules
 // represented as absolute timestamptz instants in PostgreSQL.
@@ -420,6 +436,30 @@ async function start(){
  await pool.query(`CREATE TABLE IF NOT EXISTS biker_activity_log(id bigserial PRIMARY KEY,restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,actor_user_id uuid REFERENCES users(id),event_type text NOT NULL,details jsonb NOT NULL DEFAULT '{}'::jsonb,created_at timestamptz NOT NULL DEFAULT now())`);
  await pool.query("CREATE INDEX IF NOT EXISTS biker_activity_restaurant_time_idx ON biker_activity_log(restaurant_id,created_at DESC)");
  await pool.query("CREATE INDEX IF NOT EXISTS biker_activity_biker_time_idx ON biker_activity_log(biker_user_id,created_at DESC)");
+ await pool.query(`CREATE TABLE IF NOT EXISTS chat_conversations(
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_message_at timestamptz,
+  UNIQUE(restaurant_id,biker_user_id)
+ )`);
+ await pool.query(`CREATE TABLE IF NOT EXISTS chat_messages(
+  id bigserial PRIMARY KEY,
+  conversation_id uuid NOT NULL REFERENCES chat_conversations(id) ON DELETE CASCADE,
+  sender_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  message_type text NOT NULL CHECK(message_type IN ('text','image','audio')),
+  body text,
+  media_path text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  delivered_at timestamptz,
+  read_at timestamptz,
+  CHECK((message_type='text' AND body IS NOT NULL AND media_path IS NULL) OR
+        (message_type IN ('image','audio') AND body IS NULL AND media_path IS NOT NULL))
+ )`);
+ await pool.query("CREATE INDEX IF NOT EXISTS chat_messages_conversation_id_idx ON chat_messages(conversation_id,id DESC)");
+ await pool.query("CREATE INDEX IF NOT EXISTS chat_messages_unread_idx ON chat_messages(conversation_id,read_at) WHERE read_at IS NULL");
  console.log("Track Biker PostgreSQL schema is ready");
  await pool.query("update users set username=phone_e164 where username is null and phone_e164 is not null");
  const adminPhone=(process.env.ADMIN_PHONE??process.env.ADMIN_USER??"").trim();
