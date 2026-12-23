@@ -52,7 +52,50 @@ class TrackApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false, title: appMode=='driver'?'Track Biker':'Track Manager',
-    theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: appMode=='driver'?const Color(0xff176b4d):const Color(0xff1769c2)),useMaterial3: true),
+    theme: ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      scaffoldBackgroundColor: appMode=='driver'?const Color(0xfff2f7f3):const Color(0xfff2f6fc),
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: appMode=='driver'?const Color(0xff08a83e):const Color(0xff0879df),
+        brightness: Brightness.light,
+        surface: Colors.white,
+      ),
+      appBarTheme: AppBarTheme(
+        backgroundColor: appMode=='driver'?const Color(0xff063d20):const Color(0xff082d63),
+        foregroundColor: Colors.white,
+        elevation: 0,
+        centerTitle: false,
+        titleTextStyle: const TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:Colors.white),
+      ),
+      cardTheme: CardThemeData(
+        color: Colors.white,
+        elevation: 1,
+        shadowColor: const Color(0x160b2545),
+        margin: const EdgeInsets.symmetric(vertical:6,horizontal:2),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18),side: const BorderSide(color:Color(0xffe7edf3))),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: Colors.white,
+        contentPadding: const EdgeInsets.symmetric(horizontal:16,vertical:15),
+        border: OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:const BorderSide(color:Color(0xffd8e2ec))),
+        enabledBorder: OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:const BorderSide(color:Color(0xffd8e2ec))),
+        focusedBorder: OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:BorderSide(color:appMode=='driver'?const Color(0xff08a83e):const Color(0xff0879df),width:2)),
+      ),
+      filledButtonTheme: FilledButtonThemeData(style:FilledButton.styleFrom(
+        backgroundColor:appMode=='driver'?const Color(0xff08a83e):const Color(0xff0879df),
+        foregroundColor:Colors.white,
+        minimumSize:const Size(48,52),
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15)),
+        textStyle:const TextStyle(fontWeight:FontWeight.w800,fontSize:15),
+      )),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor:Colors.white,
+        indicatorColor:appMode=='driver'?const Color(0xffd9f8e2):const Color(0xffdcecff),
+        labelTextStyle:WidgetStateProperty.resolveWith((s)=>TextStyle(fontWeight:s.contains(WidgetState.selected)?FontWeight.w800:FontWeight.w500,fontSize:11)),
+      ),
+    ),
     home: const LoginPage(),
   );
 }
@@ -182,16 +225,56 @@ class _LoginPageState extends State<LoginPage>{
     if(!mounted)return;
     Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>homeForRole()));
   }catch(e){setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
-  @override Widget build(BuildContext context)=>Scaffold(body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:420),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    const Icon(Icons.delivery_dining,size:70,color:Color(0xff176b4d)),const SizedBox(height:12),Text(appMode=='driver'?'Track Biker':'Track Manager',textAlign:TextAlign.center,style:const TextStyle(fontSize:30,fontWeight:FontWeight.bold)),Text(appMode=='driver'?'تطبيق السائقين وتتبع الشفت':'إدارة المطاعم ومراقبة السائقين',textAlign:TextAlign.center),const SizedBox(height:28),
-    TextField(controller:username,decoration:const InputDecoration(labelText:'اسم المستخدم',border:OutlineInputBorder())),const SizedBox(height:12),
-    TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة المرور',border:OutlineInputBorder())),
-    if(error!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(error!,style:const TextStyle(color:Colors.red))),
-    const SizedBox(height:20),FilledButton(onPressed:busy||restoring?null:login,child:Text(busy?'جارٍ الدخول...':'تسجيل الدخول')),
-    if(restoring)const Padding(padding:EdgeInsets.only(top:12),child:Center(child:CircularProgressIndicator())),
-    if(hasSavedSession&&!restoring)Padding(padding:const EdgeInsets.only(top:10),child:OutlinedButton.icon(onPressed:busy?null:restoreSession,icon:const Icon(Icons.refresh),label:const Text('إعادة محاولة الدخول التلقائي'))),
-    if(hasSavedSession&&!restoring)Padding(padding:const EdgeInsets.only(top:4),child:Text('حسابك محفوظ على هذا الجهاز؛ لا حاجة لإعادة إدخال كلمة المرور.',textAlign:TextAlign.center,style:const TextStyle(color:Colors.green))),
-  ])))));
+  @override Widget build(BuildContext context){
+    final driver=appMode=='driver';
+    final primary=driver?const Color(0xff08a83e):const Color(0xff0879df);
+    final dark=driver?const Color(0xff063d20):const Color(0xff082d63);
+    return Scaffold(
+      body:Container(
+        decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[dark,driver?const Color(0xffeaf6ed):const Color(0xffeaf2fc),driver?const Color(0xfff2f7f3):const Color(0xfff2f6fc)],stops:const [0,0.43,1])),
+        child:SafeArea(child:Center(child:SingleChildScrollView(
+          padding:const EdgeInsets.symmetric(horizontal:22,vertical:28),
+          child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:430),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            const SizedBox(height:10),
+            Center(child:Container(
+              width:116,height:116,
+              decoration:BoxDecoration(color:dark,borderRadius:BorderRadius.circular(32),border:Border.all(color:primary,width:2),boxShadow:[BoxShadow(color:primary.withOpacity(.28),blurRadius:28,spreadRadius:2)]),
+              child:Stack(alignment:Alignment.center,children:[
+                Icon(driver?Icons.two_wheeler:Icons.shield_outlined,size:72,color:Colors.white),
+                Positioned(right:15,top:12,child:Icon(Icons.location_on,color:primary,size:30)),
+                if(!driver)const Positioned(bottom:13,child:Icon(Icons.groups_rounded,color:Colors.white,size:25)),
+              ]),
+            )),
+            const SizedBox(height:18),
+            Text(driver?'Track Biker':'Track Manager',textAlign:TextAlign.center,style:TextStyle(fontSize:30,fontWeight:FontWeight.w900,color:Colors.white,letterSpacing:.2)),
+            Text(driver?'تطبيق السائقين والتتبع المباشر':'لوحة الإدارة ومراقبة السائقين',textAlign:TextAlign.center,style:const TextStyle(fontSize:14,color:Colors.white70,fontWeight:FontWeight.w600)),
+            const SizedBox(height:30),
+            Container(
+              padding:const EdgeInsets.all(22),
+              decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(26),boxShadow:const [BoxShadow(color:Color(0x22051b35),blurRadius:24,offset:Offset(0,10))]),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Text('مرحباً بعودتك',textAlign:TextAlign.right,style:TextStyle(fontSize:23,fontWeight:FontWeight.w900,color:dark)),
+                const SizedBox(height:5),
+                const Text('سجّل الدخول للمتابعة إلى حسابك',textAlign:TextAlign.right,style:TextStyle(color:Colors.black54)),
+                const SizedBox(height:22),
+                TextField(controller:username,textDirection:TextDirection.ltr,textAlign:TextAlign.right,decoration:const InputDecoration(labelText:'اسم المستخدم',prefixIcon:Icon(Icons.person_outline))),
+                const SizedBox(height:13),
+                TextField(controller:password,obscureText:true,textAlign:TextAlign.right,decoration:const InputDecoration(labelText:'كلمة المرور',prefixIcon:Icon(Icons.lock_outline))),
+                if(error!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(error!,style:const TextStyle(color:Colors.red),textAlign:TextAlign.center)),
+                const SizedBox(height:20),
+                FilledButton.icon(onPressed:busy||restoring?null:login,icon:const Icon(Icons.login),label:Text(busy?'جارٍ الدخول...':'تسجيل الدخول')),
+                if(restoring)const Padding(padding:EdgeInsets.only(top:14),child:Center(child:CircularProgressIndicator())),
+                if(hasSavedSession&&!restoring)Padding(padding:const EdgeInsets.only(top:10),child:OutlinedButton.icon(onPressed:busy?null:restoreSession,icon:const Icon(Icons.refresh),label:const Text('إعادة محاولة الدخول التلقائي'))),
+                if(hasSavedSession&&!restoring)Padding(padding:const EdgeInsets.only(top:8),child:Text('حسابك محفوظ على هذا الجهاز؛ لا حاجة لإعادة إدخال كلمة المرور.',textAlign:TextAlign.center,style:TextStyle(color:primary,fontWeight:FontWeight.w700))),
+              ]),
+            ),
+            const SizedBox(height:18),
+            Text('تتبع مباشر • إدارة آمنة • مزامنة فورية',textAlign:TextAlign.center,style:TextStyle(color:dark.withOpacity(.75),fontWeight:FontWeight.w700,fontSize:12)),
+          ])),
+        ))),
+      ),
+    );
+  }
 }
 
 
