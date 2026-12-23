@@ -1,6 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#0e9f6e"/><stop offset="1" stop-color="#064e3b"/></linearGradient><linearGradient id="l" x2="1" y2="1"><stop stop-color="#d9f99d"/><stop offset="1" stop-color="#65a30d"/></linearGradient></defs>
-<rect width="512" height="512" rx="112" fill="#f0fdf4"/><circle cx="256" cy="230" r="174" fill="url(#g)"/><circle cx="256" cy="230" r="144" fill="none" stroke="#bbf7d0" stroke-width="8" opacity=".8"/>
-<g fill="none" stroke="#fff" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"><circle cx="157" cy="315" r="45"/><circle cx="358" cy="315" r="45"/><path d="m157 315 77-99 69 99h55l-60-108h-58l-83 108m77-99-27-48h-40"/></g>
-<path d="M215 202h110v-28h-27v-30h-29v30h-54v28Z" fill="url(#l)"/><path d="M215 202h110l-17 69H202Z" fill="#d9f99d"/><path d="M233 271h90l-13 24h-99Z" fill="#65a30d"/>
-<text x="256" y="448" text-anchor="middle" font-family="Arial,sans-serif" font-size="46" font-weight="900" fill="#064e3b">TRACK BIKER</text></svg>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#052b17"/><stop offset="1" stop-color="#03140d"/></linearGradient><linearGradient id="green" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#78ff4e"/><stop offset="1" stop-color="#00a83d"/></linearGradient></defs>
+<rect x="18" y="18" width="476" height="476" rx="112" fill="url(#bg)" stroke="#38ed55" stroke-width="18"/>
+<path d="M62 350c70-54 122-50 190-5 57 38 113 32 198-34" fill="none" stroke="#12c94b" stroke-width="18" stroke-linecap="round"/>
+<path d="M100 307h65m-83 28h78m-53 28h48" stroke="#36ed65" stroke-width="12" stroke-linecap="round"/>
+<path d="M245 90c-42 0-76 34-76 76 0 56 76 134 76 134s76-78 76-134c0-42-34-76-76-76zm0 105a29 29 0 1 1 0-58 29 29 0 0 1 0 58z" fill="url(#green)"/>
+<g fill="none" stroke="#fff" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"><circle cx="155" cy="382" r="42"/><circle cx="354" cy="382" r="42"/><path d="M155 382l70-76 60 76h69l-54-88h-58l-37 42h-50m92-43 30-35 39 5m-88-7 19-31 35 5"/></g>
+<path d="M227 280c-16-18-13-42 5-55 17-13 41-7 51 11l12 24-26 21z" fill="#fff"/>
+<path d="M257 236l28-24 26 13-9 24-29 7z" fill="#fff"/>
+</svg>
