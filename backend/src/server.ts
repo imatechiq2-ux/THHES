@@ -164,6 +164,29 @@ async function restaurantForOwner(userId:string){
  const r=await pool.query("select id from restaurants where owner_user_id=$1 and active=true limit 1",[userId]);
  return r.rows[0]?.id as string|undefined;
 }
+app.get("/v1/biker/profile",auth,roles("biker"),async(req:any,res)=>{
+ const q=await pool.query("select u.id,u.full_name,u.username,p.vehicle_type,p.plate_number,p.photo_url from users u left join biker_profiles p on p.user_id=u.id where u.id=$1",[req.user.sub]);
+ if(!q.rowCount)return res.status(404).json({error:"profile_not_found"});
+ res.json({profile:q.rows[0]});
+});
+app.post("/v1/biker/profile",auth,roles("biker"),async(req:any,res)=>{
+ const parsed=z.object({photoUrl:z.string().url().max(1000).nullable().optional(),plateNumber:z.string().max(30).nullable().optional()}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
+ await pool.query("insert into biker_profiles(user_id,photo_url,plate_number) values($1,$2,$3) on conflict(user_id) do update set photo_url=coalesce($2,biker_profiles.photo_url),plate_number=coalesce($3,biker_profiles.plate_number)",[req.user.sub,parsed.data.photoUrl??null,parsed.data.plateNumber??null]);
+ res.json({profile:(await pool.query("select u.id,u.full_name,u.username,p.vehicle_type,p.plate_number,p.photo_url from users u left join biker_profiles p on p.user_id=u.id where u.id=$1",[req.user.sub])).rows[0]});
+});
+app.get("/v1/restaurant/reports/shifts",auth,roles("restaurant"),async(req:any,res)=>{
+ const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const q=await pool.query("select u.id as biker_user_id,u.full_name as biker_name,count(s.id)::int as shifts_count,coalesce(sum(extract(epoch from (coalesce(s.actual_ended_at,case when s.status='active' then now() else null end)-s.actual_started_at))/3600) filter(where s.actual_started_at is not null),0)::numeric(10,2) as worked_hours,count(*) filter(where s.status='ended')::int as ended_shifts,max(s.actual_ended_at) as last_ended_at from restaurant_bikers rb join users u on u.id=rb.biker_user_id left join biker_shifts s on s.biker_user_id=u.id and s.restaurant_id=rb.restaurant_id and s.status in ('active','end_requested','ended') where rb.restaurant_id=$1 group by u.id,u.full_name order by u.full_name",[restaurantId]);
+ res.json({reports:q.rows});
+});
+app.get("/v1/restaurant/bikers/:bikerId/activity",auth,roles("restaurant"),async(req:any,res)=>{
+ const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const owned=await pool.query("select 1 from restaurant_bikers where restaurant_id=$1 and biker_user_id=$2",[restaurantId,req.params.bikerId]);
+ if(!owned.rowCount)return res.status(404).json({error:"biker_not_found"});
+ const q=await pool.query("select id,event_type,details,created_at from biker_activity_log where restaurant_id=$1 and biker_user_id=$2 order by created_at desc limit 100",[restaurantId,req.params.bikerId]);
+ res.json({activity:q.rows});
+});
 app.post("/v1/restaurant/bikers",auth,roles("restaurant"),async(req:any,res)=>{
  const parsed=z.object({fullName:z.string().min(2).max(100),username:z.string().min(3).max(32).regex(/^[a-zA-Z0-9_.-]+$/),password:z.string().min(10).max(72),vehicleType:z.enum(["motorcycle","car","bicycle"]).default("motorcycle")}).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
@@ -210,6 +233,7 @@ app.get("/v1/biker/shift",auth,roles("biker"),async(req:any,res)=>{
 app.post("/v1/biker/shifts/:id/start",auth,roles("biker"),async(req:any,res)=>{
  const q=await pool.query("update biker_shifts set status='active',actual_started_at=coalesce(actual_started_at,now()) where id=$1 and biker_user_id=$2 and status in ('scheduled','awaiting_start') and scheduled_start<=now() and scheduled_end>now() returning *",[req.params.id,req.user.sub]);
  if(!q.rowCount)return res.status(409).json({error:"shift_not_startable"});
+ await pool.query("insert into biker_activity_log(restaurant_id,biker_user_id,event_type) values($1,$2,'shift_started')",[q.rows[0].restaurant_id,req.user.sub]);
  io.to("restaurant:"+q.rows[0].restaurant_id).emit("shift:started",q.rows[0]);
  res.json({shift:q.rows[0]});
 });
@@ -263,6 +287,7 @@ app.post("/v1/biker/location",auth,roles("biker"),async(req:any,res)=>{
  if(!shift.rowCount)return res.status(403).json({error:"no_active_shift"});
  const d=parsed.data;const state=(d.speedKmh??0)<2?"stopped":"moving";
  const q=await pool.query("insert into live_biker_locations(biker_user_id,restaurant_id,shift_id,latitude,longitude,speed_kmh,heading,accuracy_m,movement_state,recorded_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,now()) on conflict(biker_user_id) do update set restaurant_id=excluded.restaurant_id,shift_id=excluded.shift_id,latitude=excluded.latitude,longitude=excluded.longitude,speed_kmh=excluded.speed_kmh,heading=excluded.heading,accuracy_m=excluded.accuracy_m,movement_state=excluded.movement_state,recorded_at=now() returning *",[req.user.sub,shift.rows[0].restaurant_id,shift.rows[0].id,d.latitude,d.longitude,d.speedKmh??null,d.heading??null,d.accuracyM??null,state]);
+ await pool.query("insert into biker_activity_log(restaurant_id,biker_user_id,event_type,details) values($1,$2,'location_update',jsonb_build_object('latitude',$3,'longitude',$4,'accuracy_m',$5))",[shift.rows[0].restaurant_id,req.user.sub,d.latitude,d.longitude,d.accuracyM??null]);
  const location={...q.rows[0],biker_name:shift.rows[0].full_name,full_name:shift.rows[0].full_name};
  io.to("restaurant:"+shift.rows[0].restaurant_id).emit("biker:location",location);
  res.json({location});
@@ -275,6 +300,7 @@ app.post("/v1/restaurant/bikers/:bikerId/alerts",auth,roles("restaurant"),async(
  if(!target.rowCount)return res.status(404).json({error:"biker_not_found_in_restaurant"});
  const d=parsed.data;
  const q=await pool.query("insert into biker_alerts(restaurant_id,biker_user_id,created_by,type,title,message,severity) values($1,$2,$3,$4,$5,$6,$7) returning *",[restaurantId,req.params.bikerId,req.user.sub,d.type,d.title,d.message,d.severity]);
+ await pool.query("insert into biker_activity_log(restaurant_id,biker_user_id,actor_user_id,event_type,details) values($1,$2,$3,'alert_sent',jsonb_build_object('title',$4,'severity',$5))",[restaurantId,req.params.bikerId,req.user.sub,d.title,d.severity]);
  const alert=q.rows[0];
  io.to("user:"+req.params.bikerId).emit("biker:alert",alert);
  const push=await notifyUser(req.params.bikerId,d.title,d.message,{type:"biker_alert",alertId:String(alert.id),severity:d.severity});
@@ -386,6 +412,10 @@ async function start(){
  await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_uidx ON users(lower(username)) WHERE username IS NOT NULL");
  await pool.query(`CREATE TABLE IF NOT EXISTS biker_alerts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_by uuid NOT NULL REFERENCES users(id),type text NOT NULL CHECK(type IN ('delay','slow_speed','stopped','weather','safety','general')),title text NOT NULL,message text NOT NULL,severity text NOT NULL DEFAULT 'warning' CHECK(severity IN ('info','warning','urgent')),created_at timestamptz NOT NULL DEFAULT now(),acknowledged_at timestamptz)`);
  await pool.query("CREATE INDEX IF NOT EXISTS biker_alerts_biker_time_idx ON biker_alerts(biker_user_id,created_at DESC)");
+ await pool.query("ALTER TABLE biker_profiles ADD COLUMN IF NOT EXISTS photo_url text");
+ await pool.query(`CREATE TABLE IF NOT EXISTS biker_activity_log(id bigserial PRIMARY KEY,restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,actor_user_id uuid REFERENCES users(id),event_type text NOT NULL,details jsonb NOT NULL DEFAULT '{}'::jsonb,created_at timestamptz NOT NULL DEFAULT now())`);
+ await pool.query("CREATE INDEX IF NOT EXISTS biker_activity_restaurant_time_idx ON biker_activity_log(restaurant_id,created_at DESC)");
+ await pool.query("CREATE INDEX IF NOT EXISTS biker_activity_biker_time_idx ON biker_activity_log(biker_user_id,created_at DESC)");
  console.log("Track Biker PostgreSQL schema is ready");
  await pool.query("update users set username=phone_e164 where username is null and phone_e164 is not null");
  const adminPhone=(process.env.ADMIN_PHONE??process.env.ADMIN_USER??"").trim();
