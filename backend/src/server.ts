@@ -147,6 +147,10 @@ app.get("/v1/admin/restaurants",auth,roles("admin"),async(_req,res)=>{
  const q=await pool.query("select id,name,owner_user_id,active from restaurants where active=true order by name");
  res.json({restaurants:q.rows});
 });
+app.get("/v1/admin/bikers",auth,roles("admin"),async(_req,res)=>{
+ const q=await pool.query("select rb.restaurant_id,r.name as restaurant_name,u.id as biker_user_id,u.full_name from restaurant_bikers rb join restaurants r on r.id=rb.restaurant_id join users u on u.id=rb.biker_user_id where rb.active=true and r.active=true and u.active=true order by r.name,u.full_name");
+ res.json({bikers:q.rows});
+});
 app.post("/v1/admin/restaurants/:restaurantId/manager",auth,roles("admin"),async(req:any,res)=>{
  const parsed=z.object({fullName:z.string().min(2).max(100),username:z.string().min(3).max(32).regex(/^[a-zA-Z0-9_.-]+$/),password:z.string().min(12).max(72)}).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
