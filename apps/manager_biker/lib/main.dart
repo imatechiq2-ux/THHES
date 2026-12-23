@@ -1,0 +1,101 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
+import 'package:socket_io_client/socket_io_client.dart' as io;
+
+const apiBase = String.fromEnvironment('ZADFOOD_API', defaultValue: 'https://thhes-production.up.railway.app');
+void main() => runApp(const ZadFoodApp());
+
+class ZadFoodApp extends StatelessWidget {
+  const ZadFoodApp({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false, title: 'ZadFood Manager',
+    theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff176b4d)),useMaterial3: true),
+    home: const LoginPage(),
+  );
+}
+
+class Api {
+  String? token;
+  Map<String,dynamic>? user;
+  Future<Map<String,dynamic>> request(String method,String path,{Map<String,dynamic>? body}) async {
+    final uri=Uri.parse('$apiBase$path');
+    final headers={'Content-Type':'application/json',if(token!=null)'Authorization':'Bearer $token'};
+    final response=method=='GET'?await http.get(uri,headers:headers):await http.post(uri,headers:headers,body:jsonEncode(body??{}));
+    final data=jsonDecode(response.body) as Map<String,dynamic>;
+    if(response.statusCode<200||response.statusCode>=300) throw Exception(data['error']??'request_failed');
+    return data;
+  }
+}
+final api=Api();
+
+class LoginPage extends StatefulWidget { const LoginPage({super.key}); @override State<LoginPage> createState()=>_LoginPageState(); }
+class _LoginPageState extends State<LoginPage>{
+  final phone=TextEditingController(),password=TextEditingController(); bool busy=false; String? error;
+  Future<void> login() async {setState(()=>{busy=true,error=null});try{
+    final d=await api.request('POST','/v1/auth/login',body:{'phone':phone.text.trim(),'password':password.text});
+    api.token=d['token'];api.user=Map<String,dynamic>.from(d['user']);
+    if(!mounted)return;
+    Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>api.user!['role']=='restaurant'?const ManagerPage():const BikerPage()));
+  }catch(e){setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
+  @override Widget build(BuildContext context)=>Scaffold(body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:420),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    const Icon(Icons.delivery_dining,size:70,color:Color(0xff176b4d)),const SizedBox(height:12),const Text('زاد فود',textAlign:TextAlign.center,style:TextStyle(fontSize:30,fontWeight:FontWeight.bold)),const Text('إدارة المطعم وتتبع السائقين',textAlign:TextAlign.center),const SizedBox(height:28),
+    TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'رقم الهاتف',border:OutlineInputBorder())),const SizedBox(height:12),
+    TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة المرور',border:OutlineInputBorder())),
+    if(error!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(error!,style:const TextStyle(color:Colors.red))),
+    const SizedBox(height:20),FilledButton(onPressed:busy?null:login,child:Text(busy?'جارٍ الدخول...':'تسجيل الدخول')),
+  ])))));
+}
+
+class ManagerPage extends StatefulWidget {const ManagerPage({super.key});@override State<ManagerPage> createState()=>_ManagerPageState();}
+class _ManagerPageState extends State<ManagerPage>{
+  List<Map<String,dynamic>> locations=[];List<Map<String,dynamic>> requests=[];Timer? timer;io.Socket? socket;String? error;
+  @override void initState(){super.initState();load();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:location',(_)=>load());socket!.on('shift:end_request',(_)=>load());timer=Timer.periodic(const Duration(seconds:15),(_)=>load());}
+  Future<void> load()async{try{final a=await api.request('GET','/v1/restaurant/live-locations');final b=await api.request('GET','/v1/restaurant/shift-end-requests');if(mounted)setState(()=>{locations=List<Map<String,dynamic>>.from(a['locations']),requests=List<Map<String,dynamic>>.from(b['requests']),error=null});}catch(e){if(mounted)setState(()=>error=e.toString());}}
+  Future<void> decide(String id,bool approve)async{try{await api.request('POST','/v1/restaurant/shift-end-requests/$id/decision',body:{'decision':approve?'approve':'reject'});await load();}catch(e){setState(()=>error=e.toString());}}
+  @override void dispose(){timer?.cancel();socket?.dispose();super.dispose();}
+  @override Widget build(BuildContext context){final points=locations.where((x)=>x['latitude']!=null&&x['longitude']!=null).toList();return Scaffold(appBar:AppBar(title:const Text('لوحة صاحب المطعم')),body:Column(children:[
+    if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
+    Expanded(flex:3,child:FlutterMap(options:MapOptions(initialCenter:const LatLng(33.3152,44.3661),initialZoom:11),children:[
+      TileLayer(urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',userAgentPackageName:'com.zadfood.managerbiker'),
+      MarkerLayer(markers:points.map((p)=>Marker(point:LatLng(double.parse(p['latitude'].toString()),double.parse(p['longitude'].toString())),width:130,height:55,child:Column(children:[const Icon(Icons.motorcycle,color:Colors.red,size:28),Container(color:Colors.white,padding:const EdgeInsets.all(3),child:Text('${p['biker_name']}'))]))).toList()),
+    ])),
+    Expanded(flex:2,child:ListView(children:[
+      const ListTile(title:Text('السائقون المباشرون',style:TextStyle(fontWeight:FontWeight.bold))),
+      ...points.map((p)=>ListTile(leading:const Icon(Icons.delivery_dining),title:Text('${p['biker_name']}'),subtitle:Text('${p['movement_state']=='stopped'?'متوقف':'يتحرك'} • ${p['speed_kmh']??'—'} كم/س'),trailing:Text(p['recorded_at'].toString().substring(11,16)))),
+      const Divider(),const ListTile(title:Text('طلبات إنهاء الشفت',style:TextStyle(fontWeight:FontWeight.bold))),
+      ...requests.map((r)=>ListTile(title:Text(r['biker_name']??'سائق'),subtitle:Text(r['biker_note']??'طلب إنهاء الشفت'),trailing:Wrap(children:[IconButton(onPressed:()=>decide(r['id'],true),icon:const Icon(Icons.check,color:Colors.green)),IconButton(onPressed:()=>decide(r['id'],false),icon:const Icon(Icons.close,color:Colors.red))]))),
+    ])),
+  ]));}
+}
+
+class BikerPage extends StatefulWidget {const BikerPage({super.key});@override State<BikerPage> createState()=>_BikerPageState();}
+class _BikerPageState extends State<BikerPage>{
+  Map<String,dynamic>? shift;StreamSubscription<Position>? gps;String message='';bool busy=false;
+  @override void initState(){super.initState();loadShift();}
+  Future<void> loadShift()async{try{final d=await api.request('GET','/v1/biker/shift');if(mounted)setState(()=>shift=d['shift']);}catch(e){if(mounted)setState(()=>message=e.toString());}}
+  Future<void> start()async{if(shift==null)return;try{await api.request('POST','/v1/biker/shifts/${shift!['id']}/start');await loadShift();await beginGps();}catch(e){if(mounted)setState(()=>message=e.toString());}}
+  Future<void> beginGps()async{
+    var permission=await Geolocator.checkPermission();if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
+    if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever){setState(()=>message='يجب السماح بالوصول إلى الموقع لتفعيل التتبع');return;}
+    gps?.cancel();gps=Geolocator.getPositionStream(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high,distanceFilter:10)).listen((p)async{
+      try{await api.request('POST','/v1/biker/location',body:{'latitude':p.latitude,'longitude':p.longitude,'speedKmh':(p.speed*3.6).clamp(0,300),'heading':p.heading,'accuracyM':p.accuracy});}catch(_){}
+    });
+  }
+  Future<void> requestEnd()async{if(shift==null)return;setState(()=>busy=true);try{await api.request('POST','/v1/biker/shifts/${shift!['id']}/end-request',body:{});setState(()=>message='تم إرسال طلب إنهاء الشفت، انتظر موافقة المدير.');await loadShift();}catch(e){setState(()=>message=e.toString());}finally{setState(()=>busy=false);}}
+  @override void dispose(){gps?.cancel();super.dispose();}
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('شفت السائق')),body:Center(child:Padding(padding:const EdgeInsets.all(24),child:shift==null?Text(message.isEmpty?'لا يوجد شفت حالي.':message):Column(mainAxisSize:MainAxisSize.min,children:[
+    const Icon(Icons.schedule,size:64,color:Color(0xff176b4d)),Text(shift!['restaurant_name']??'مطعمي',style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
+    Text('من ${shift!['scheduled_start']} إلى ${shift!['scheduled_end']}',textAlign:TextAlign.center),const SizedBox(height:20),
+    Text('الحالة: ${shift!['status']}'),if(message.isNotEmpty)Text(message),
+    const SizedBox(height:18),
+    if(shift!['status']=='scheduled'||shift!['status']=='awaiting_start')FilledButton(onPressed:start,child:const Text('بدء الشفت والتتبع')),
+    if(shift!['status']=='active')FilledButton(onPressed:busy?null:requestEnd,child:const Text('طلب إنهاء الشفت')),
+    if(shift!['status']=='end_requested')const Text('طلبك بانتظار موافقة المدير'),
+  ]))));
+}
