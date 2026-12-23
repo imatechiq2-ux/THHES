@@ -182,7 +182,7 @@ app.get("/v1/biker/shift",auth,roles("biker"),async(req:any,res)=>{
 app.post("/v1/biker/shifts/:id/start",auth,roles("biker"),async(req:any,res)=>{
  const q=await pool.query("update biker_shifts set status='active',actual_started_at=coalesce(actual_started_at,now()) where id=$1 and biker_user_id=$2 and status in ('scheduled','awaiting_start') and scheduled_start<=now() and scheduled_end>now() returning *",[req.params.id,req.user.sub]);
  if(!q.rowCount)return res.status(409).json({error:"shift_not_startable"});
- io.to("user:"+q.rows[0].restaurant_id).emit("shift:started",q.rows[0]);
+ io.to("restaurant:"+q.rows[0].restaurant_id).emit("shift:started",q.rows[0]);
  res.json({shift:q.rows[0]});
 });
 app.post("/v1/biker/shifts/:id/end-request",auth,roles("biker"),async(req:any,res)=>{
@@ -263,7 +263,7 @@ app.post("/v1/auth/login",async(req:any,res)=>{
  const q=await pool.query("select id,full_name,role,password_hash,active from users where phone_e164=$1",[parsed.data.phone]);
  if(!q.rowCount||!q.rows[0].active||!q.rows[0].password_hash||!(await bcrypt.compare(parsed.data.password,q.rows[0].password_hash)))return res.status(401).json({error:"invalid_credentials"});
  const u=q.rows[0]; const extra:any={sub:u.id,role:u.role};
- if(u.role==="restaurant"){const r=await pool.query("select id from restaurants where owner_user_id=$1 and active=true limit 1",[u.id]);if(!r.rowCount)return res.status(403).json({error:"restaurant_not_configured"});extra.restaurantId=r.rows[0].id;}
+ if(u.role==="restaurant"){const r=await pool.query("select id from restaurants where owner_user_id=$1 and active=true limit 1",[u.id]);if(!r.rowCount)return res.status(403).json({error:"restaurant_not_configured"});extra.restaurantId=r.rows[0].id;} else if(u.role==="biker"){const r=await pool.query("select restaurant_id from restaurant_bikers where biker_user_id=$1 and active=true limit 1",[u.id]);if(!r.rowCount)return res.status(403).json({error:"biker_not_assigned"});extra.restaurantId=r.rows[0].restaurant_id;}
  const token=jwt.sign(extra,secret,{expiresIn:"7d"});
  res.json({user:{id:u.id,fullName:u.full_name,role:u.role,restaurantId:extra.restaurantId??null},token,tokenType:"Bearer"});
 });
