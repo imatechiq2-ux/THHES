@@ -139,21 +139,30 @@ class _ManagerPageState extends State<ManagerPage>{
   }
   Future<void> decide(String id,bool approve)async{try{await api.request('POST','/v1/restaurant/shift-end-requests/$id/decision',body:{'decision':approve?'approve':'reject'});await load();}catch(e){setState(()=>error=e.toString());}}
   @override void dispose(){timer?.cancel();socket?.dispose();super.dispose();}
-  @override Widget build(BuildContext context){final points=locations.where((x)=>x['latitude']!=null&&x['longitude']!=null).toList();return Scaffold(appBar:AppBar(title:const Text('لوحة صاحب المطعم'),actions:[IconButton(onPressed:addBiker,tooltip:'إضافة سائق',icon:const Icon(Icons.person_add_alt_1)),IconButton(onPressed:addShift,tooltip:'جدولة شفت',icon:const Icon(Icons.add_alarm))]),body:Column(children:[
-    if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
-    Expanded(flex:3,child:FlutterMap(options:MapOptions(initialCenter:const LatLng(33.3152,44.3661),initialZoom:11),children:[
-      TileLayer(urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',userAgentPackageName:'com.zadfood.managerbiker'),
-      MarkerLayer(markers:points.map((p)=>Marker(point:LatLng(double.parse(p['latitude'].toString()),double.parse(p['longitude'].toString())),width:130,height:55,child:Column(children:[const Icon(Icons.motorcycle,color:Colors.red,size:28),Container(color:Colors.white,padding:const EdgeInsets.all(3),child:Text('${p['biker_name']}'))]))).toList()),
-    ])),
-    Expanded(flex:2,child:ListView(children:[
-      const ListTile(title:Text('السائقون المباشرون',style:TextStyle(fontWeight:FontWeight.bold))),
-      ...points.map((p)=>ListTile(leading:const Icon(Icons.delivery_dining),title:Text('${p['biker_name']}'),subtitle:Text('${p['movement_state']=='stopped'?'متوقف':'يتحرك'} • ${p['speed_kmh']??'—'} كم/س'),trailing:Text(p['recorded_at'].toString().substring(11,16)))),
-      ...shifts.take(12).map((sh)=>ListTile(leading:const Icon(Icons.schedule),title:Text(sh['biker_name']??'سائق'),subtitle:Text('${baghdadDisplay(sh['scheduled_start'])} — ${baghdadDisplay(sh['scheduled_end'])}'),trailing:Text(sh['status']))),const Divider(),const ListTile(title:Text('طلبات إنهاء الشفت',style:TextStyle(fontWeight:FontWeight.bold))),
-      ...requests.map((r)=>ListTile(title:Text(r['biker_name']??'سائق'),subtitle:Text(r['biker_note']??'طلب إنهاء الشفت'),trailing:Wrap(children:[IconButton(onPressed:()=>decide(r['id'],true),icon:const Icon(Icons.check,color:Colors.green)),IconButton(onPressed:()=>decide(r['id'],false),icon:const Icon(Icons.close,color:Colors.red))]))),
-    ])),
-  ]));}
+  @override Widget build(BuildContext context){
+    final points=locations.where((x)=>x['latitude']!=null&&x['longitude']!=null).toList();
+    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff0d3b2e),foregroundColor:Colors.white,title:const Text('لوحة صاحب المطعم',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:addBiker,tooltip:'إضافة سائق',icon:const Icon(Icons.person_add_alt_1_rounded)),IconButton(onPressed:addShift,tooltip:'جدولة شفت',icon:const Icon(Icons.add_alarm_rounded))]),
+      body:ListView(padding:const EdgeInsets.all(14),children:[
+        Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff0b3d2e),Color(0xff176b4d)]),borderRadius:BorderRadius.circular(20)),child:Row(children:[const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('مساحة عملك',style:TextStyle(color:Colors.white70)),SizedBox(height:5),Text('إدارة المطعم',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.bold)),Text('الطلبات والسائقون في مكان واحد',style:TextStyle(color:Colors.white70))])),Container(width:54,height:54,decoration:BoxDecoration(color:Colors.white.withOpacity(.15),borderRadius:BorderRadius.circular(16)),child:const Icon(Icons.storefront_rounded,color:Color(0xffffd36a),size:30))])),
+        const SizedBox(height:12),Row(children:[Expanded(child:_managerStat('سائقون على الخريطة','${points.length}',Icons.delivery_dining_rounded)),const SizedBox(width:8),Expanded(child:_managerStat('طلبات إنهاء الشفت','${requests.length}',Icons.assignment_turned_in_rounded)),const SizedBox(width:8),Expanded(child:_managerStat('الشفتات','${shifts.length}',Icons.schedule_rounded))]),
+        if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,style:const TextStyle(color:Colors.red))),
+        const SizedBox(height:16),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('التتبع المباشر',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),TextButton.icon(onPressed:load,icon:const Icon(Icons.refresh),label:const Text('تحديث'))]),
+        ClipRRect(borderRadius:BorderRadius.circular(18),child:SizedBox(height:250,child:FlutterMap(options:MapOptions(initialCenter:const LatLng(33.3152,44.3661),initialZoom:11),children:[
+          TileLayer(urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',userAgentPackageName:'com.zadfood.managerbiker'),
+          MarkerLayer(markers:points.map((p)=>Marker(point:LatLng(double.parse(p['latitude'].toString()),double.parse(p['longitude'].toString())),width:130,height:55,child:Column(children:[const Icon(Icons.motorcycle_rounded,color:Color(0xff176b4d),size:28),Container decoration:const BoxDecoration(color:Colors.white),padding:const EdgeInsets.all(3),child:Text('${p['biker_name']}'))])).toList()),
+        ]))),
+        const SizedBox(height:16),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('السائقون المباشرون',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),Text('${points.length} متصل')]),
+        if(points.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(18),child:Text('لا توجد مواقع مباشرة حالياً.'))),
+        ...points.map((p)=>Card(color:Colors.white,elevation:0,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14),side:const BorderSide(color:Color(0xffe1eae4))),child:ListTile(leading:const CircleAvatar(backgroundColor:Color(0xffe7f2eb),child:Icon(Icons.delivery_dining,color:Color(0xff176b4d))),title:Text('${p['biker_name']}',style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text('${p['movement_state']=='stopped'?'متوقف':'يتحرك'} • ${p['speed_kmh']??'—'} كم/س'),trailing:Text(p['recorded_at'].toString().substring(11,16))))),
+        const SizedBox(height:14),const Text('جدول الشفتات',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),
+        ...shifts.take(12).map((sh)=>Card(color:Colors.white,elevation:0,child:ListTile(leading:const Icon(Icons.event_available,color:Color(0xff176b4d)),title:Text(sh['biker_name']??'سائق'),subtitle:Text('${baghdadDisplay(sh['scheduled_start'])} — ${baghdadDisplay(sh['scheduled_end'])}'),trailing:Text(sh['status'])))),
+        const SizedBox(height:12),const Text('طلبات إنهاء الشفت',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),
+        if(requests.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('لا توجد طلبات معلّقة.'))),
+        ...requests.map((r)=>Card(color:Colors.white,elevation:0,child:ListTile(title:Text(r['biker_name']??'سائق'),subtitle:Text(r['biker_note']??'طلب إنهاء الشفت'),trailing:Wrap(children:[IconButton(onPressed:()=>decide(r['id'],true),icon:const Icon(Icons.check_circle,color:Colors.green)),IconButton(onPressed:()=>decide(r['id'],false),icon:const Icon(Icons.cancel,color:Colors.red))])))),
+      ]));
+  }
 }
-
+Widget _managerStat(String title,String value,IconData icon)=>Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:13),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(15),border:Border.all(color:const Color(0xffe1eae4))),child:Column(children:[Icon(icon,color:const Color(0xff176b4d)),const SizedBox(height:5),Text(value,style:const TextStyle(fontSize:21,fontWeight:FontWeight.bold)),Text(title,textAlign:TextAlign.center,style:const TextStyle(fontSize:10,color:Colors.black54))]));
 class BikerPage extends StatefulWidget {const BikerPage({super.key});@override State<BikerPage> createState()=>_BikerPageState();}
 class _BikerPageState extends State<BikerPage>{
   Map<String,dynamic>? shift;StreamSubscription<Position>? gps;io.Socket? socket;String message='';bool busy=false;
