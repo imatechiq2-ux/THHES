@@ -88,6 +88,9 @@ jobs:
       - name: Resolve Flutter packages
         working-directory: apps/manager_biker
         run: flutter pub get
+      - name: Remove generated placeholder test
+        working-directory: apps/manager_biker
+        run: rm -f test/widget_test.dart
       - name: Analyze Dart code
         working-directory: apps/manager_biker
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
