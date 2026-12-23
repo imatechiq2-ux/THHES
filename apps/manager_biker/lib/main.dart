@@ -161,7 +161,7 @@ class _LoginPageState extends State<LoginPage>{
   }
   Future<void> login() async {setState(()=>{busy=true,error=null});try{
     final d=await api.request('POST','/v1/auth/login',body:{'username':username.text.trim(),'password':password.text});
-    api.token=d['token'];api.refreshToken=d['refreshToken'];api.user=Map<String,dynamic>.from(d['user']);await persistSession();
+    api.token=d['token'];api.refreshToken=d['refreshToken'];api.user=Map<String,dynamic>.from(d['user']);
     final role=api.user!['role'];
     if(role!='restaurant'&&role!='biker'&&role!='admin')throw Exception('نوع الحساب غير مدعوم');
     if(appMode=='driver'&&role!='biker')throw Exception('هذا التطبيق مخصص لحسابات السائقين فقط');
