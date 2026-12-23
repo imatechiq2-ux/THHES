@@ -1,5 +1,5 @@
-name: zadfood_manager_biker
-description: Unified ZadFood restaurant manager and courier tracking app.
+name: track_biker
+description: Track Biker restaurant delivery driver tracking and management app.
 publish_to: 'none'
 version: 1.0.0+1
 environment:
