@@ -23,7 +23,7 @@ class ZadFoodApp extends StatelessWidget {
   const ZadFoodApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false, title: 'ZadFood Manager',
+    debugShowCheckedModeBanner: false, title: 'Track Biker',
     theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff176b4d)),useMaterial3: true),
     home: const LoginPage(),
   );
@@ -56,7 +56,7 @@ class _LoginPageState extends State<LoginPage>{
     Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>api.user!['role']=='restaurant'?const ManagerPage():api.user!['role']=='admin'?const AdminPage():const BikerPage()));
   }catch(e){setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
   @override Widget build(BuildContext context)=>Scaffold(body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:420),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    const Icon(Icons.delivery_dining,size:70,color:Color(0xff176b4d)),const SizedBox(height:12),const Text('زاد فود',textAlign:TextAlign.center,style:TextStyle(fontSize:30,fontWeight:FontWeight.bold)),const Text('إدارة المطعم وتتبع السائقين',textAlign:TextAlign.center),const SizedBox(height:28),
+    const Icon(Icons.delivery_dining,size:70,color:Color(0xff176b4d)),const SizedBox(height:12),const Text('Track Biker',textAlign:TextAlign.center,style:TextStyle(fontSize:30,fontWeight:FontWeight.bold)),const Text('إدارة المطعم وتتبع السائقين',textAlign:TextAlign.center),const SizedBox(height:28),
     TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'رقم الهاتف',border:OutlineInputBorder())),const SizedBox(height:12),
     TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة المرور',border:OutlineInputBorder())),
     if(error!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(error!,style:const TextStyle(color:Colors.red))),
@@ -161,7 +161,7 @@ class _BikerPageState extends State<BikerPage>{
           distanceFilter:0,
           intervalDuration:const Duration(seconds:10),
           foregroundNotificationConfig:const ForegroundNotificationConfig(
-            notificationTitle:'ZadFood - تتبع الشفت',
+            notificationTitle:'Track Biker - تتبع الشفت',
             notificationText:'موقعك يُشارك مع مدير مطعمك أثناء الشفت.',
             notificationChannelName:'تتبع السائقين',
             enableWakeLock:true,
