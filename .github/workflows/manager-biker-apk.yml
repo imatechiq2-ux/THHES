@@ -1,0 +1,103 @@
+name: Build ZadFood Manager and Biker APK
+on:
+  push:
+    branches: [feature/manager-biker-tracking-shifts]
+    paths:
+      - 'apps/manager_biker/**'
+      - 'backend/**'
+      - '.github/workflows/manager-biker-apk.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/manager_biker/**'
+      - 'backend/**'
+      - '.github/workflows/manager-biker-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package.json
+      - run: npm install
+      - run: npm run build
+
+  android-apk:
+    needs: backend-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate Android project
+        working-directory: apps/manager_biker
+        run: flutter create --platforms=android --org com.zadfood --project-name zadfood_manager_biker .
+      - name: Configure Firebase and Android application ID
+        working-directory: apps/manager_biker
+        shell: bash
+        run: |
+          cp firebase/google-services.json android/app/google-services.json
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          settings = Path("android/settings.gradle.kts")
+          text = settings.read_text()
+          marker = 'id("com.google.gms.google-services") version "4.4.2" apply false'
+          if marker not in text:
+              text = text.replace("plugins {", "plugins {\n    " + marker, 1)
+          settings.write_text(text)
+
+          gradle = Path("android/app/build.gradle.kts")
+          text = gradle.read_text()
+          if 'id("com.google.gms.google-services")' not in text:
+              text = text.replace("plugins {", 'plugins {\n    id("com.google.gms.google-services")', 1)
+          text = re.sub(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.zadfood.biker"', text)
+          gradle.write_text(text)
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text()
+          permissions = [
+              '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+              '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+              '    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />',
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />',
+              '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+          ]
+          missing = [p for p in permissions if p.split('name="')[1].split('"')[0] not in text]
+          text = text.replace("<manifest", "<manifest", 1)
+          close = text.find(">")
+          text = text[:close+1] + "\n" + "\n".join(missing) + text[close+1:]
+          text = text.replace('android:label="zadfood_manager_biker"', 'android:label="ZadFood Manager"')
+          manifest.write_text(text)
+          PY
+      - name: Resolve Flutter packages
+        working-directory: apps/manager_biker
+        run: flutter pub get
+      - name: Analyze Dart code
+        working-directory: apps/manager_biker
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Build release test APK
+        working-directory: apps/manager_biker
+        run: flutter build apk --release --dart-define=ZADFOOD_API=https://zadfood-api-production.up.railway.app
+      - name: Publish APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZadFood-Manager-Biker-APK
+          path: apps/manager_biker/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
