@@ -144,7 +144,7 @@ app.get("/v1/admin/restaurants",auth,roles("admin"),async(_req,res)=>{
  res.json({restaurants:q.rows});
 });
 app.post("/v1/admin/restaurants/:restaurantId/manager",auth,roles("admin"),async(req:any,res)=>{
- const parsed=z.object({fullName:z.string().min(2).max(100),phone:z.string().min(8).max(20),password:z.string().min(12).max(72)}).safeParse(req.body);
+ const parsed=z.object({fullName:z.string().min(2).max(100),username:z.string().min(3).max(32).regex(/^[a-zA-Z0-9_.-]+$/),password:z.string().min(12).max(72)}).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
  const c=await pool.connect();
  try{
@@ -152,10 +152,10 @@ app.post("/v1/admin/restaurants/:restaurantId/manager",auth,roles("admin"),async
   const r=await c.query("select id from restaurants where id=$1 and active=true",[req.params.restaurantId]);
   if(!r.rowCount)throw new Error("restaurant_not_found");
   const hash=await bcrypt.hash(parsed.data.password,12);
-  const u=await c.query("insert into users(phone_e164,password_hash,full_name,role) values($1,$2,$3,'restaurant') returning id,full_name,phone_e164,role",[parsed.data.phone,hash,parsed.data.fullName]);
+  const u=await c.query("insert into users(username,password_hash,full_name,role) values($1,$2,$3,'restaurant') returning id,full_name,username,role",[parsed.data.username.toLowerCase(),hash,parsed.data.fullName]);
   await c.query("update restaurants set owner_user_id=$2 where id=$1",[req.params.restaurantId,u.rows[0].id]);
   await c.query("commit");res.status(201).json({manager:u.rows[0],restaurantId:req.params.restaurantId});
- }catch(e:any){await c.query("rollback");res.status(409).json({error:e.code==="23505"?"phone_already_registered":e.message==="restaurant_not_found"?e.message:"manager_create_failed"});}finally{c.release();}
+ }catch(e:any){await c.query("rollback");res.status(409).json({error:e.code==="23505"?"username_already_registered":e.message==="restaurant_not_found"?e.message:"manager_create_failed"});}finally{c.release();}
 });
 
 /* Restaurant-owned courier management and shift lifecycle. All timestamps are
@@ -165,18 +165,18 @@ async function restaurantForOwner(userId:string){
  return r.rows[0]?.id as string|undefined;
 }
 app.post("/v1/restaurant/bikers",auth,roles("restaurant"),async(req:any,res)=>{
- const parsed=z.object({fullName:z.string().min(2).max(100),phone:z.string().min(8).max(20),password:z.string().min(10).max(72),vehicleType:z.enum(["motorcycle","car","bicycle"]).default("motorcycle")}).safeParse(req.body);
+ const parsed=z.object({fullName:z.string().min(2).max(100),username:z.string().min(3).max(32).regex(/^[a-zA-Z0-9_.-]+$/),password:z.string().min(10).max(72),vehicleType:z.enum(["motorcycle","car","bicycle"]).default("motorcycle")}).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
  const restaurantId=await restaurantForOwner(req.user.sub); if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
  const c=await pool.connect();
  try{
   await c.query("begin");
   const hash=await bcrypt.hash(parsed.data.password,12);
-  const u=await c.query("insert into users(phone_e164,password_hash,full_name,role) values($1,$2,$3,'biker') returning id,full_name,phone_e164,role",[parsed.data.phone,hash,parsed.data.fullName]);
+  const u=await c.query("insert into users(username,password_hash,full_name,role) values($1,$2,$3,'biker') returning id,full_name,username,role",[parsed.data.username.toLowerCase(),hash,parsed.data.fullName]);
   await c.query("insert into biker_profiles(user_id,vehicle_type) values($1,$2)",[u.rows[0].id,parsed.data.vehicleType]);
   await c.query("insert into restaurant_bikers(restaurant_id,biker_user_id) values($1,$2)",[restaurantId,u.rows[0].id]);
   await c.query("commit"); res.status(201).json({biker:u.rows[0]});
- }catch(e:any){await c.query("rollback");res.status(409).json({error:e.code==="23505"?"phone_already_registered":"biker_create_failed"});}finally{c.release();}
+ }catch(e:any){await c.query("rollback");res.status(409).json({error:e.code==="23505"?"username_already_registered":"biker_create_failed"});}finally{c.release();}
 });
 app.get("/v1/restaurant/bikers",auth,roles("restaurant"),async(req:any,res)=>{
  const restaurantId=await restaurantForOwner(req.user.sub); if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
@@ -299,10 +299,21 @@ app.post("/v1/auth/register-customer",async(req:any,res)=>{
   res.status(201).json({user:u.rows[0],token,tokenType:"Bearer"});
  }catch(e:any){res.status(409).json({error:e.code==="23505"?"account_exists":"registration_failed"});}
 });
-app.post("/v1/auth/login",async(req:any,res)=>{
- const parsed=z.object({phone:z.string().min(8).max(20),password:z.string().min(1).max(72)}).safeParse(req.body);
+app.post("/v1/auth/change-password",auth,roles("admin","restaurant","biker"),async(req:any,res)=>{
+ const parsed=z.object({oldPassword:z.string().min(1).max(72),newPassword:z.string().min(12).max(72),confirmPassword:z.string().min(12).max(72)}).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
- const q=await pool.query("select id,full_name,role,password_hash,active from users where phone_e164=$1",[parsed.data.phone]);
+ if(parsed.data.newPassword!==parsed.data.confirmPassword)return res.status(400).json({error:"password_confirmation_mismatch"});
+ if(parsed.data.oldPassword===parsed.data.newPassword)return res.status(400).json({error:"password_must_be_different"});
+ const q=await pool.query("select password_hash from users where id=$1 and active=true",[req.user.sub]);
+ if(!q.rowCount||!q.rows[0].password_hash||!(await bcrypt.compare(parsed.data.oldPassword,q.rows[0].password_hash)))return res.status(401).json({error:"old_password_incorrect"});
+ const hash=await bcrypt.hash(parsed.data.newPassword,12);
+ await pool.query("update users set password_hash=$2 where id=$1",[req.user.sub,hash]);
+ res.json({changed:true});
+});
+app.post("/v1/auth/login",async(req:any,res)=>{
+ const parsed=z.object({username:z.string().min(3).max(64),password:z.string().min(1).max(72)}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
+ const q=await pool.query("select id,full_name,role,password_hash,active from users where lower(username)=lower($1)",[parsed.data.username.trim()]);
  if(!q.rowCount||!q.rows[0].active||!q.rows[0].password_hash||!(await bcrypt.compare(parsed.data.password,q.rows[0].password_hash)))return res.status(401).json({error:"invalid_credentials"});
  const u=q.rows[0]; const extra:any={sub:u.id,role:u.role};
  if(u.role==="restaurant"){const r=await pool.query("select id from restaurants where owner_user_id=$1 and active=true limit 1",[u.id]);if(!r.rowCount)return res.status(403).json({error:"restaurant_not_configured"});extra.restaurantId=r.rows[0].id;} else if(u.role==="biker"){const r=await pool.query("select restaurant_id from restaurant_bikers where biker_user_id=$1 and active=true limit 1",[u.id]);if(!r.rowCount)return res.status(403).json({error:"biker_not_assigned"});extra.restaurantId=r.rows[0].restaurant_id;}
@@ -343,6 +354,8 @@ const port=Number(process.env.PORT??3000);
 async function start(){
  const sql=await readFile(new URL("../db/schema.sql",import.meta.url),"utf8");
  await pool.query(sql);
+ await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS username text");
+ await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_uidx ON users(lower(username)) WHERE username IS NOT NULL");
  console.log("ZADFOOD PostgreSQL schema is ready");
  const adminPhone=(process.env.ADMIN_USER??"").trim();
  const adminPassword=(process.env.ADMIN_PASS??"").trim();
