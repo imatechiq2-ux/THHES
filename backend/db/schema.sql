@@ -1,6 +1,6 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
-DO $ BEGIN CREATE TYPE app_role AS ENUM ('customer','restaurant','biker','admin'); EXCEPTION WHEN duplicate_object THEN NULL; END $;
-DO $ BEGIN CREATE TYPE order_status AS ENUM ('pending_restaurant','preparing','ready_for_pickup','finding_biker','biker_assigned','picked_up','delivering','delivered','rejected','cancelled'); EXCEPTION WHEN duplicate_object THEN NULL; END $;
+DO $do$ BEGIN CREATE TYPE app_role AS ENUM ('customer','restaurant','biker','admin'); EXCEPTION WHEN duplicate_object THEN NULL; END $do$;
+DO $do$ BEGIN CREATE TYPE order_status AS ENUM ('pending_restaurant','preparing','ready_for_pickup','finding_biker','biker_assigned','picked_up','delivering','delivered','rejected','cancelled'); EXCEPTION WHEN duplicate_object THEN NULL; END $do$;
 CREATE TABLE IF NOT EXISTS users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),phone_e164 varchar(20) UNIQUE,email text UNIQUE,password_hash text,full_name text NOT NULL,role app_role NOT NULL,active boolean NOT NULL DEFAULT true,created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS restaurants(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),owner_user_id uuid NOT NULL REFERENCES users(id),name text NOT NULL,description text,phone varchar(20),address_text text,latitude numeric(10,7),longitude numeric(10,7),active boolean NOT NULL DEFAULT true,accepting_orders boolean NOT NULL DEFAULT true,created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS restaurant_members(restaurant_id uuid REFERENCES restaurants(id) ON DELETE CASCADE,user_id uuid REFERENCES users(id) ON DELETE CASCADE,role text NOT NULL DEFAULT 'manager',PRIMARY KEY(restaurant_id,user_id));
