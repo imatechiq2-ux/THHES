@@ -30,12 +30,17 @@ const apiBase = String.fromEnvironment('TRACK_BIKER_API', defaultValue: 'https:/
 const mapboxAccessToken = String.fromEnvironment('MAPBOX_ACCESS_TOKEN');
 const appMode = String.fromEnvironment('APP_MODE', defaultValue: 'all');
 const secureStore = FlutterSecureStorage();
+final ValueNotifier<ThemeMode> appThemeMode=ValueNotifier(ThemeMode.light);
+final ValueNotifier<Locale> appLocale=ValueNotifier(const Locale('ar'));
+bool get isEnglish=>appLocale.value.languageCode=='en';
 final localAuth = LocalAuthentication();
 final localNotifications = FlutterLocalNotificationsPlugin();
 const alertChannel = AndroidNotificationChannel('zadfood_orders','تنبيهات Track',description:'تنبيهات الشفت والسلامة والمحادثات',importance:Importance.max,playSound:true);
 Future<void> main() async {
  WidgetsFlutterBinding.ensureInitialized();
  tzdata.initializeTimeZones();
+ appThemeMode.value=(await secureStore.read(key:'track_theme_mode'))=='dark'?ThemeMode.dark:ThemeMode.light;
+ appLocale.value=(await secureStore.read(key:'track_locale'))=='en'?const Locale('en'):const Locale('ar');
  await Firebase.initializeApp();
  await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true);
  await localNotifications.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher')));
@@ -51,53 +56,36 @@ Future<void> main() async {
 class TrackApp extends StatelessWidget {
   const TrackApp({super.key});
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false, title: appMode=='driver'?'Track Biker':'Track Manager',
-    theme: ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.light,
-      scaffoldBackgroundColor: appMode=='driver'?const Color(0xfff2f7f3):const Color(0xfff2f6fc),
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: appMode=='driver'?const Color(0xff08a83e):const Color(0xff0879df),
-        brightness: Brightness.light,
-        surface: Colors.white,
-      ),
-      appBarTheme: AppBarTheme(
-        backgroundColor: appMode=='driver'?const Color(0xff063d20):const Color(0xff082d63),
-        foregroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: false,
-        titleTextStyle: const TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:Colors.white),
-      ),
-      cardTheme: CardThemeData(
-        color: Colors.white,
-        elevation: 1,
-        shadowColor: const Color(0x160b2545),
-        margin: const EdgeInsets.symmetric(vertical:6,horizontal:2),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18),side: const BorderSide(color:Color(0xffe7edf3))),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: Colors.white,
-        contentPadding: const EdgeInsets.symmetric(horizontal:16,vertical:15),
-        border: OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:const BorderSide(color:Color(0xffd8e2ec))),
-        enabledBorder: OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:const BorderSide(color:Color(0xffd8e2ec))),
-        focusedBorder: OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:BorderSide(color:appMode=='driver'?const Color(0xff08a83e):const Color(0xff0879df),width:2)),
-      ),
-      filledButtonTheme: FilledButtonThemeData(style:FilledButton.styleFrom(
-        backgroundColor:appMode=='driver'?const Color(0xff08a83e):const Color(0xff0879df),
-        foregroundColor:Colors.white,
-        minimumSize:const Size(48,52),
-        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15)),
-        textStyle:const TextStyle(fontWeight:FontWeight.w800,fontSize:15),
-      )),
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor:Colors.white,
-        indicatorColor:appMode=='driver'?const Color(0xffd9f8e2):const Color(0xffdcecff),
-        labelTextStyle:WidgetStateProperty.resolveWith((s)=>TextStyle(fontWeight:s.contains(WidgetState.selected)?FontWeight.w800:FontWeight.w500,fontSize:11)),
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+    valueListenable:appThemeMode,
+    builder:(context,mode,_)=>ValueListenableBuilder<Locale>(
+      valueListenable:appLocale,
+      builder:(context,locale,_)=>MaterialApp(
+        debugShowCheckedModeBanner:false,
+        title:appMode=='driver'?'Track Biker':'Track Manager',
+        locale:locale,
+        supportedLocales:const [Locale('ar'),Locale('en')],
+        themeMode:mode,
+        theme:ThemeData(
+          useMaterial3:true,brightness:Brightness.light,
+          scaffoldBackgroundColor:appMode=='driver'?const Color(0xfff2f7f3):const Color(0xfff2f6fc),
+          colorScheme:ColorScheme.fromSeed(seedColor:appMode=='driver'?const Color(0xff08a83e):const Color(0xff0879df),brightness:Brightness.light,surface:Colors.white),
+          appBarTheme:AppBarTheme(backgroundColor:appMode=='driver'?const Color(0xff063d20):const Color(0xff082d63),foregroundColor:Colors.white,elevation:0,centerTitle:false,titleTextStyle:const TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:Colors.white)),
+          cardTheme:CardThemeData(color:Colors.white,elevation:1,shadowColor:const Color(0x160b2545),margin:const EdgeInsets.symmetric(vertical:6,horizontal:2),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:Color(0xffe7edf3)))),
+          inputDecorationTheme:InputDecorationTheme(filled:true,fillColor:Colors.white,contentPadding:const EdgeInsets.symmetric(horizontal:16,vertical:15),border:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:const BorderSide(color:Color(0xffd8e2ec))),enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:const BorderSide(color:Color(0xffd8e2ec))),focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:BorderSide(color:appMode=='driver'?const Color(0xff08a83e):const Color(0xff0879df),width:2))),
+          filledButtonTheme:FilledButtonThemeData(style:FilledButton.styleFrom(backgroundColor:appMode=='driver'?const Color(0xff08a83e):const Color(0xff0879df),foregroundColor:Colors.white,minimumSize:const Size(48,52),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15)),textStyle:const TextStyle(fontWeight:FontWeight.w800,fontSize:15))),
+          navigationBarTheme:NavigationBarThemeData(backgroundColor:Colors.white,indicatorColor:appMode=='driver'?const Color(0xffd9f8e2):const Color(0xffdcecff),labelTextStyle:WidgetStateProperty.resolveWith((s)=>TextStyle(fontWeight:s.contains(WidgetState.selected)?FontWeight.w800:FontWeight.w500,fontSize:11))),
+        ),
+        darkTheme:ThemeData(
+          useMaterial3:true,brightness:Brightness.dark,
+          colorScheme:ColorScheme.fromSeed(seedColor:appMode=='driver'?const Color(0xff08a83e):const Color(0xff0879df),brightness:Brightness.dark),
+          scaffoldBackgroundColor:const Color(0xff101820),
+          appBarTheme:AppBarTheme(backgroundColor:appMode=='driver'?const Color(0xff062c1a):const Color(0xff101f35),foregroundColor:Colors.white),
+          cardTheme:CardThemeData(color:const Color(0xff1b2732),elevation:1,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18))),
+        ),
+        home:const LoginPage(),
       ),
     ),
-    home: const LoginPage(),
   );
 }
 
@@ -160,6 +148,35 @@ Future<void> showAppSettings(BuildContext context) async {
   ]),
   actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))],
  )));
+}
+
+Widget buildPreferencesDrawer(BuildContext context){
+ return Drawer(child:SafeArea(child:ListView(padding:const EdgeInsets.symmetric(vertical:12),children:[
+  ListTile(leading:const Icon(Icons.tune_rounded),title:Text(isEnglish?'Application settings':'إعدادات التطبيق'),subtitle:Text(isEnglish?'Appearance and language':'المظهر واللغة')),
+  const Divider(),
+  ValueListenableBuilder<ThemeMode>(valueListenable:appThemeMode,builder:(context,mode,_)=>SwitchListTile(
+   secondary:Icon(mode==ThemeMode.dark?Icons.dark_mode:Icons.light_mode),
+   title:Text(isEnglish?'Night mode':'الوضع الليلي'),
+   subtitle:Text(isEnglish?'Switch between dark and light':'التبديل بين الوضع الليلي والنهاري'),
+   value:mode==ThemeMode.dark,
+   onChanged:(value)async{appThemeMode.value=value?ThemeMode.dark:ThemeMode.light;await secureStore.write(key:'track_theme_mode',value:value?'dark':'light');},
+  )),
+  ListTile(
+   leading:const Icon(Icons.language),
+   title:Text(isEnglish?'Language':'اللغة'),
+   subtitle:Text(isEnglish?'English':'العربية'),
+   trailing:const Icon(Icons.swap_horiz),
+   onTap:()async{
+    final next=isEnglish?'ar':'en';
+    appLocale.value=Locale(next);
+    await secureStore.write(key:'track_locale',value:next);
+   },
+  ),
+  const Divider(),
+  ListTile(leading:const Icon(Icons.lock_outline),title:Text(isEnglish?'Change password':'تغيير كلمة المرور'),onTap:(){Navigator.pop(context);showChangePasswordDialog(context);}),
+  ListTile(leading:const Icon(Icons.fingerprint),title:Text(isEnglish?'Account security':'أمان الحساب'),onTap:(){Navigator.pop(context);showAppSettings(context);}),
+  ListTile(leading:const Icon(Icons.logout,color:Colors.red),title:Text(isEnglish?'Sign out':'تسجيل الخروج'),onTap:()async{Navigator.pop(context);await clearSession();if(context.mounted)Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=>const LoginPage()),(route)=>false);}),
+ ])));
 }
 
 Future<void> showChangePasswordDialog(BuildContext context)async{
@@ -396,6 +413,55 @@ class _ManagerPageState extends State<ManagerPage>{
     ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('إنشاء الحساب'))]));
     if(ok==true){try{await api.request('POST','/v1/restaurant/bikers',body:{'fullName':name.text,'username':username.text,'password':password.text,'vehicleType':'motorcycle'});await load();}catch(e){setState(()=>error=e.toString());}}
   }
+  final ImagePicker documentPicker=ImagePicker();
+  static const Map<String,String> documentLabels={
+    'national_front':'البطاقة الوطنية - الوجه الأمامي',
+    'national_back':'البطاقة الوطنية - الوجه الخلفي',
+    'residence_front':'بطاقة السكن - الوجه الأمامي',
+    'residence_back':'بطاقة السكن - الوجه الخلفي',
+  };
+  Future<void> uploadEmployeeDocument(Map<String,dynamic> biker,String documentType)async{
+    final picked=await documentPicker.pickImage(source:ImageSource.gallery,imageQuality:88,maxWidth:2200);
+    if(picked==null)return;
+    try{
+      final bytes=await picked.readAsBytes();
+      final name=picked.name.toLowerCase();
+      final mime=name.endsWith('.png')?'image/png':name.endsWith('.webp')?'image/webp':'image/jpeg';
+      final up=await api.request('POST','/v1/storage/upload-url',body:{
+        'purpose':'employee_document','documentType':documentType,
+        'restaurantId':api.user?['restaurantId'],'bikerUserId':biker['id'],
+        'contentType':mime,'sizeBytes':bytes.length,
+      });
+      final response=await http.put(Uri.parse(up['uploadUrl']),headers:{'Content-Type':mime},body:bytes);
+      if(response.statusCode<200||response.statusCode>=300)throw Exception('تعذر رفع صورة الوثيقة');
+      await api.request('POST','/v1/restaurant/bikers/${biker['id']}/documents',body:{'documentType':documentType,'storagePath':up['path']});
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تم حفظ ${documentLabels[documentType]} بشكل خاص')));
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر حفظ الوثيقة: $e')));}
+  }
+  Future<void> showEmployeeDocuments(Map<String,dynamic> biker)async{
+    List<Map<String,dynamic>> docs=[];
+    try{final d=await api.request('GET','/v1/restaurant/bikers/${biker['id']}/documents');docs=List<Map<String,dynamic>>.from(d['documents']);}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تحميل ملف الموظف: $e')));return;}
+    if(!mounted)return;
+    await showDialog<void>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh)=>AlertDialog(
+      title:Text('ملف الموظف • ${biker['full_name']??'السائق'}'),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:documentLabels.entries.map((entry){
+        final found=docs.where((x)=>x['document_type']==entry.key).toList();
+        final exists=found.isNotEmpty;
+        return Card(child:ListTile(
+          leading:Icon(exists?Icons.verified_user:Icons.upload_file,color:exists?Colors.green:Colors.blue),
+          title:Text(entry.value,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w700)),
+          subtitle:Text(exists?'تم رفع الوثيقة':'لم يتم رفعها بعد'),
+          trailing:IconButton(tooltip:exists?'استبدال الصورة':'رفع الصورة',icon:Icon(exists?Icons.edit:Icons.add_photo_alternate),onPressed:()async{
+            await uploadEmployeeDocument(biker,entry.key);
+            try{final d=await api.request('GET','/v1/restaurant/bikers/${biker['id']}/documents');docs=List<Map<String,dynamic>>.from(d['documents']);refresh((){});}catch(_){}
+          }),
+        ));
+      }).toList())),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))],
+    )));
+  }
+
   Future<void> sendAlert(Map<String,dynamic> biker)async{
     final title=TextEditingController(text:'تنبيه من إدارة المطعم');
     final message=TextEditingController();
@@ -464,7 +530,9 @@ class _ManagerPageState extends State<ManagerPage>{
     }
     return Scaffold(
       backgroundColor:const Color(0xfff3f7f4),
+      drawer:buildPreferencesDrawer(context),
       appBar:AppBar(
+        leading:Builder(builder:(ctx)=>IconButton(icon:const Icon(Icons.menu),tooltip:'القائمة',onPressed:()=>Scaffold.of(ctx).openDrawer())),
         backgroundColor:const Color(0xff082b55),foregroundColor:Colors.white,
         title:const Text('Track Manager • المطعم',style:TextStyle(fontWeight:FontWeight.bold)),
         actions:[
@@ -575,7 +643,14 @@ class _ManagerPageState extends State<ManagerPage>{
             )),
             const SizedBox(height:18),
             const Text('السائقون',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
-            ...bikers.map((b)=>Card(color:Colors.white,child:ListTile(leading:avatar(b),title:Text(b['full_name']??'سائق'),subtitle:Text(b['active']==true?'حساب نشط':'مراسلة السائق'),trailing:IconButton(onPressed:()=>startChat(b),icon:const Icon(Icons.chat,color:Color(0xff1769c2)))))),
+            ...bikers.map((b)=>Card(color:Colors.white,child:ListTile(
+              leading:avatar(b),title:Text(b['full_name']??'سائق'),
+              subtitle:Text(b['active']==true?'حساب نشط':'مراسلة السائق'),
+              trailing:Wrap(spacing:2,children:[
+                IconButton(tooltip:'ملف الوثائق',onPressed:()=>showEmployeeDocuments(b),icon:const Icon(Icons.folder_shared_outlined,color:Color(0xff1769c2))),
+                IconButton(tooltip:'محادثة',onPressed:()=>startChat(b),icon:const Icon(Icons.chat,color:Color(0xff1769c2))),
+              ]),
+            ))),
             const SizedBox(height:18),
             const Text('سجل التنبيهات',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
             ...alerts.take(8).map((a)=>Card(child:ListTile(leading:Icon(a['severity']=='urgent'?Icons.warning_rounded:Icons.notifications_active_rounded,color:a['severity']=='urgent'?Colors.red:Colors.orange),title:Text('${a['biker_name']}: ${a['title']}'),subtitle:Text(a['message']),trailing:Text(a['acknowledged_at']==null?'بانتظار الاطلاع':'تم الاطلاع')))),
@@ -701,7 +776,9 @@ class _BikerPageState extends State<BikerPage>{
       : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
     return Scaffold(
       backgroundColor:const Color(0xfff2f7f3),
+      drawer:buildPreferencesDrawer(context),
       appBar:AppBar(
+        leading:Builder(builder:(ctx)=>IconButton(icon:const Icon(Icons.menu),onPressed:()=>Scaffold.of(ctx).openDrawer())),
         title:const Text('Track Biker'),
         actions:[
           IconButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ChatInboxPage())),tooltip:'المحادثات',icon:const Icon(Icons.chat_bubble_outline)),
