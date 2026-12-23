@@ -14,7 +14,9 @@ dependencies:
   flutter_map: ^7.0.2
   latlong2: ^0.9.1
   intl: ^0.19.0
-  timezone: ^0.10.1\n  firebase_core: ^3.15.2\n  firebase_messaging: ^15.2.10
+  timezone: ^0.10.1
+  firebase_core: ^3.15.2
+  firebase_messaging: ^15.2.10
 dev_dependencies:
   flutter_test:
     sdk: flutter
