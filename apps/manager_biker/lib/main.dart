@@ -276,7 +276,16 @@ class _ManagerPageState extends State<ManagerPage>{
           const SizedBox(height:8),
           const Text('هذه قراءة آلية من مصدر الطقس وليست إثباتاً على تقصير السائق.'),
         ]),
-        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))],
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق')),
+          FilledButton(onPressed:()async{
+            try{
+              final result=await api.request('POST','/v1/restaurant/weather/notify');
+              if(ctx.mounted)Navigator.pop(ctx);
+              if(mounted){final count=result['sent']??0;ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(count==0?'لا توجد أمطار تستدعي التنبيه حالياً.':'تم إرسال تنبيه الطقس إلى '+count.toString()+' سائق.')));}
+            }catch(e){if(ctx.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر إرسال تنبيه الطقس: '+e.toString())));}
+          },child:const Text('فحص وإرسال تنبيه المطر')),
+        ],
       ));
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر فحص الطقس: '+e.toString())));}
   }
