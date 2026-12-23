@@ -141,7 +141,7 @@ jobs:
       - name: Build Track Biker driver APK
         working-directory: apps/manager_biker
         run: |
-          flutter build apk --release --dart-define=APP_MODE=driver --dart-define=TRACK_BIKER_API=https://zadfood-api-production.up.railway.app
+          flutter build apk --release --dart-define=APP_MODE=driver --dart-define=TRACK_BIKER_API=https://zadfood-api-production.up.railway.app --dart-define=MAPBOX_ACCESS_TOKEN=${{ secrets.MAPBOX_ACCESS_TOKEN }}
           cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/track-biker-driver.apk
       - name: Apply Track Manager blue launcher icon
         working-directory: apps/manager_biker
@@ -164,7 +164,7 @@ jobs:
           text = manifest.read_text().replace('android:label="Track Biker"', 'android:label="Track Manager"')
           manifest.write_text(text)
           PY
-          flutter build apk --release --dart-define=APP_MODE=manager --dart-define=TRACK_BIKER_API=https://zadfood-api-production.up.railway.app
+          flutter build apk --release --dart-define=APP_MODE=manager --dart-define=TRACK_BIKER_API=https://zadfood-api-production.up.railway.app --dart-define=MAPBOX_ACCESS_TOKEN=${{ secrets.MAPBOX_ACCESS_TOKEN }}
           cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/track-manager.apk
       - name: Publish production APKs
         uses: actions/upload-artifact@v4
