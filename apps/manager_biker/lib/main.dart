@@ -148,16 +148,22 @@ class _LoginPageState extends State<LoginPage>{
       final saved=await secureStore.read(key:'track_session_token');
       if(saved==null||saved.isEmpty){if(mounted)setState(()=>restoring=false);return;}
       hasSavedSession=true;api.token=saved;api.refreshToken=await secureStore.read(key:'track_refresh_token');
-      if((await secureStore.read(key:'biometric_login_enabled'))=='true'){
-        final ok=await localAuth.authenticate(localizedReason:'تأكيد هويتك لفتح Track');
-        if(!ok){if(mounted)setState(()=>restoring=false);return;}
-      }
+      // Approved behavior: restore the saved session directly. Biometrics remain optional
+      // and must never block the automatic sign-in flow.
       final d=await api.request('GET','/v1/auth/session');
       api.user=Map<String,dynamic>.from(d['user']);
       final role=api.user!['role'];
       if((appMode=='driver'&&role!='biker')||(appMode=='manager'&&role=='biker'))throw Exception('نوع الحساب غير مناسب لهذا التطبيق');
+      await persistSession();
       if(mounted)Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>homeForRole()));
-    }catch(_){await clearSession();if(mounted)setState(()=>{hasSavedSession=false,restoring=false});}
+    }catch(e){
+      final message=e.toString().toLowerCase();
+      final invalid=message.contains('unauthorized')||message.contains('refresh_token_invalid')||message.contains('session_invalid')||message.contains('biker_not_assigned')||message.contains('restaurant_not_configured')||message.contains('نوع الحساب غير مناسب');
+      if(invalid){await secureStore.delete(key:'track_session_token');await secureStore.delete(key:'track_refresh_token');api.token=null;api.refreshToken=null;api.user=null;if(mounted)setState(()=>hasSavedSession=false);}
+      // For network/server interruptions, retain the secure tokens so the next retry
+      // can resume the same account instead of forcing another password login.
+      if(mounted)setState(()=>{restoring=false,error:invalid?e.toString():'تعذر الاتصال بالخادم. احتفظنا بجلسة الدخول؛ أعد المحاولة عند عودة الاتصال.'});
+    }
   }
   Future<void> login() async {setState(()=>{busy=true,error=null});try{
     final d=await api.request('POST','/v1/auth/login',body:{'username':username.text.trim(),'password':password.text});
@@ -166,6 +172,9 @@ class _LoginPageState extends State<LoginPage>{
     if(role!='restaurant'&&role!='biker'&&role!='admin')throw Exception('نوع الحساب غير مدعوم');
     if(appMode=='driver'&&role!='biker')throw Exception('هذا التطبيق مخصص لحسابات السائقين فقط');
     if(appMode=='manager'&&role=='biker')throw Exception('استخدم تطبيق Track Biker المخصص للسائقين');
+    // Persist both tokens immediately after a successful first sign-in. This is what
+    // enables one-time credentials entry across app restarts and device reboots.
+    await persistSession();
     try { final push=await FirebaseMessaging.instance.getToken(); if(push!=null) await api.request('POST','/v1/device-tokens',body:{'token':push,'platform':'android'}); } catch (_) {}
     if(!mounted)return;
     Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>homeForRole()));
@@ -176,7 +185,9 @@ class _LoginPageState extends State<LoginPage>{
     TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة المرور',border:OutlineInputBorder())),
     if(error!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(error!,style:const TextStyle(color:Colors.red))),
     const SizedBox(height:20),FilledButton(onPressed:busy||restoring?null:login,child:Text(busy?'جارٍ الدخول...':'تسجيل الدخول')),
-    if(hasSavedSession&&!restoring)Padding(padding:const EdgeInsets.only(top:10),child:OutlinedButton.icon(onPressed:busy?null:()async{try{final ok=await localAuth.authenticate(localizedReason:'تأكيد هويتك لفتح Track');if(!ok)return;api.token=await secureStore.read(key:'track_session_token');api.refreshToken=await secureStore.read(key:'track_refresh_token');final d=await api.request('GET','/v1/auth/session');api.user=Map<String,dynamic>.from(d['user']);if(context.mounted)Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>homeForRole()));}catch(e){if(mounted)setState(()=>error=e.toString());}},icon:const Icon(Icons.fingerprint),label:const Text('الدخول بالبصمة أو الوجه'))),
+    if(restoring)const Padding(padding:EdgeInsets.only(top:12),child:Center(child:CircularProgressIndicator())),
+    if(hasSavedSession&&!restoring)Padding(padding:const EdgeInsets.only(top:10),child:OutlinedButton.icon(onPressed:busy?null:restoreSession,icon:const Icon(Icons.refresh),label:const Text('إعادة محاولة الدخول التلقائي'))),
+    if(hasSavedSession&&!restoring)Padding(padding:const EdgeInsets.only(top:4),child:Text('حسابك محفوظ على هذا الجهاز؛ لا حاجة لإعادة إدخال كلمة المرور.',textAlign:TextAlign.center,style:const TextStyle(color:Colors.green))),
   ])))));
 }
 
