@@ -16,7 +16,7 @@ final baghdad = tz.getLocation('Asia/Baghdad');
 DateTime baghdadNow() => tz.TZDateTime.now(baghdad);
 String baghdadDisplay(String value) => tz.TZDateTime.from(DateTime.parse(value), baghdad).toString().substring(0,16);
 
-const apiBase = String.fromEnvironment('ZADFOOD_API', defaultValue: 'https://zadfood-api-production.up.railway.app');
+const apiBase = String.fromEnvironment('Track Biker_API', defaultValue: 'https://track_biker-api-production.up.railway.app');
 Future<void> main() async { WidgetsFlutterBinding.ensureInitialized(); tzdata.initializeTimeZones(); await Firebase.initializeApp(); await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true); runApp(const ZadFoodApp()); }
 
 class ZadFoodApp extends StatelessWidget {
@@ -43,11 +43,32 @@ class Api {
 }
 final api=Api();
 
+Future<void> showChangePasswordDialog(BuildContext context)async{
+ final old=TextEditingController(),next=TextEditingController(),confirm=TextEditingController();bool busy=false;String? error;
+ await showDialog<void>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setDialog)=>AlertDialog(
+  title:const Text('تغيير كلمة المرور'),
+  content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+   TextField(controller:old,obscureText:true,decoration:const InputDecoration(labelText:'كلمة المرور القديمة',border:OutlineInputBorder())),
+   const SizedBox(height:10),TextField(controller:next,obscureText:true,decoration:const InputDecoration(labelText:'كلمة المرور الجديدة (12 حرفاً على الأقل)',border:OutlineInputBorder())),
+   const SizedBox(height:10),TextField(controller:confirm,obscureText:true,decoration:const InputDecoration(labelText:'تأكيد كلمة المرور الجديدة',border:OutlineInputBorder())),
+   if(error!=null)Padding(padding:const EdgeInsets.only(top:10),child:Text(error!,style:const TextStyle(color:Colors.red))),
+  ])),
+  actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(ctx),child:const Text('إلغاء')),FilledButton(onPressed:busy?null:()async{
+   if(next.text.length<12){setDialog(()=>error='كلمة المرور الجديدة يجب أن تكون 12 حرفاً على الأقل');return;}
+   if(next.text!=confirm.text){setDialog(()=>error='تأكيد كلمة المرور غير مطابق');return;}
+   setDialog(()=>{busy=true,error=null});
+   try{await api.request('POST','/v1/auth/change-password',body:{'oldPassword':old.text,'newPassword':next.text,'confirmPassword':confirm.text});if(ctx.mounted){Navigator.pop(ctx);ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم تغيير كلمة المرور بنجاح')));}}
+   catch(e){setDialog(()=>error=e.toString());}
+   finally{setDialog(()=>busy=false);}
+  },child:Text(busy?'جارٍ الحفظ...':'حفظ كلمة المرور'))]
+ )));
+}
+
 class LoginPage extends StatefulWidget { const LoginPage({super.key}); @override State<LoginPage> createState()=>_LoginPageState(); }
 class _LoginPageState extends State<LoginPage>{
-  final phone=TextEditingController(),password=TextEditingController(); bool busy=false; String? error;
+  final username=TextEditingController(),password=TextEditingController(); bool busy=false; String? error;
   Future<void> login() async {setState(()=>{busy=true,error=null});try{
-    final d=await api.request('POST','/v1/auth/login',body:{'phone':phone.text.trim(),'password':password.text});
+    final d=await api.request('POST','/v1/auth/login',body:{'username':username.text.trim(),'password':password.text});
     api.token=d['token'];api.user=Map<String,dynamic>.from(d['user']);
     final role=api.user!['role'];
     if(role!='restaurant'&&role!='biker'&&role!='admin')throw Exception('نوع الحساب غير مدعوم');
@@ -57,7 +78,7 @@ class _LoginPageState extends State<LoginPage>{
   }catch(e){setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
   @override Widget build(BuildContext context)=>Scaffold(body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:420),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     const Icon(Icons.delivery_dining,size:70,color:Color(0xff176b4d)),const SizedBox(height:12),const Text('Track Biker',textAlign:TextAlign.center,style:TextStyle(fontSize:30,fontWeight:FontWeight.bold)),const Text('إدارة المطعم وتتبع السائقين',textAlign:TextAlign.center),const SizedBox(height:28),
-    TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'رقم الهاتف',border:OutlineInputBorder())),const SizedBox(height:12),
+    TextField(controller:username,decoration:const InputDecoration(labelText:'اسم المستخدم',border:OutlineInputBorder())),const SizedBox(height:12),
     TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة المرور',border:OutlineInputBorder())),
     if(error!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(error!,style:const TextStyle(color:Colors.red))),
     const SizedBox(height:20),FilledButton(onPressed:busy?null:login,child:Text(busy?'جارٍ الدخول...':'تسجيل الدخول')),
@@ -68,7 +89,7 @@ class _LoginPageState extends State<LoginPage>{
 class AdminPage extends StatefulWidget {const AdminPage({super.key});@override State<AdminPage> createState()=>_AdminPageState();}
 class _AdminPageState extends State<AdminPage>{
   List<Map<String,dynamic>> restaurants=[];String? selected;String? error;bool busy=false;String search='';
-  final name=TextEditingController(),phone=TextEditingController(),password=TextEditingController();
+  final name=TextEditingController(),username=TextEditingController(),password=TextEditingController();
   @override void initState(){super.initState();load();}
   Future<void> load()async{try{final d=await api.request('GET','/v1/admin/restaurants');if(mounted)setState(()=>restaurants=List<Map<String,dynamic>>.from(d['restaurants']));}catch(e){if(mounted)setState(()=>error=e.toString());}}
   Future<void> createRestaurant()async{
@@ -81,12 +102,12 @@ class _AdminPageState extends State<AdminPage>{
     ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('إضافة المطعم'))]));
     if(ok==true){if(n.text.trim().length<2){setState(()=>error='اكتب اسم المطعم بشكل صحيح');return;}setState(()=>{busy=true,error=null});try{final d=await api.request('POST','/v1/admin/restaurants',body:{'name':n.text.trim(),'description':desc.text.trim(),'phone':p.text.trim(),'addressText':address.text.trim()});final item=Map<String,dynamic>.from(d['restaurant']);setState(()=>{restaurants.add(item),selected=item['id'].toString()});}catch(e){setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
   }
-  Future<void> createManager()async{if(selected==null){setState(()=>error='اختر المطعم أولاً');return;}setState(()=>{busy=true,error=null});try{final d=await api.request('POST','/v1/admin/restaurants/$selected/manager',body:{'fullName':name.text.trim(),'phone':phone.text.trim(),'password':password.text});if(mounted){setState(()=>error='تم إنشاء حساب المدير: ${d['manager']['phone_e164']}');name.clear();phone.clear();password.clear();await load();}}catch(e){if(mounted)setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
+  Future<void> createManager()async{if(selected==null){setState(()=>error='اختر المطعم أولاً');return;}setState(()=>{busy=true,error=null});try{final d=await api.request('POST','/v1/admin/restaurants/$selected/manager',body:{'fullName':name.text.trim(),'username':username.text.trim(),'password':password.text});if(mounted){setState(()=>error='تم إنشاء حساب صاحب المطعم بنجاح');name.clear();phone.clear();password.clear();await load();}}catch(e){if(mounted)setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
   @override Widget build(BuildContext context){
     final shown=restaurants.where((r)=>(r['name']??'').toString().toLowerCase().contains(search.toLowerCase())).toList();
-    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff0d3b2e),foregroundColor:Colors.white,title:const Text('لوحة المدير العام',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh),tooltip:'تحديث')]),
+    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff0d3b2e),foregroundColor:Colors.white,title:const Text('لوحة المدير العام',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:()=>showChangePasswordDialog(context),icon:const Icon(Icons.lock_reset_rounded),tooltip:'تغيير كلمة المرور'),IconButton(onPressed:load,icon:const Icon(Icons.refresh),tooltip:'تحديث')]),
       body:ListView(padding:const EdgeInsets.all(16),children:[
-        Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff0b3d2e),Color(0xff176b4d)]),borderRadius:BorderRadius.circular(22)),child:Row(children:[const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('مرحباً بك في زاد فود',style:TextStyle(color:Colors.white70)),SizedBox(height:6),Text('إدارة المنصة',style:TextStyle(color:Colors.white,fontSize:24,fontWeight:FontWeight.bold)),Text('تحكم بالمطاعم وحسابات أصحابها',style:TextStyle(color:Colors.white70))])),Container(width:58,height:58,decoration:BoxDecoration(color:Colors.white.withOpacity(.14),borderRadius:BorderRadius.circular(18)),child:const Icon(Icons.admin_panel_settings_rounded,color:Color(0xffffd36a),size:34))])),
+        Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff0b3d2e),Color(0xff176b4d)]),borderRadius:BorderRadius.circular(22)),child:Row(children:[const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('مرحباً بك في Track Biker',style:TextStyle(color:Colors.white70)),SizedBox(height:6),Text('إدارة المنصة',style:TextStyle(color:Colors.white,fontSize:24,fontWeight:FontWeight.bold)),Text('تحكم بالمطاعم وحسابات أصحابها',style:TextStyle(color:Colors.white70))])),Container(width:58,height:58,decoration:BoxDecoration(color:Colors.white.withOpacity(.14),borderRadius:BorderRadius.circular(18)),child:const Icon(Icons.admin_panel_settings_rounded,color:Color(0xffffd36a),size:34))])),
         const SizedBox(height:14),
         Row(children:[Expanded(child:_adminStat('المطاعم المسجلة','${restaurants.length}',Icons.storefront_rounded)),const SizedBox(width:10),Expanded(child:_adminStat('حسابات الإدارة','${restaurants.where((r)=>r['owner_user_id']!=null).length}',Icons.verified_user_rounded))]),
         const SizedBox(height:18),
@@ -101,7 +122,7 @@ class _AdminPageState extends State<AdminPage>{
           const Text('إنشاء حساب صاحب مطعم',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),const SizedBox(height:10),
           DropdownButtonFormField<String>(value:selected,decoration:const InputDecoration(labelText:'اختر المطعم',border:OutlineInputBorder()),items:restaurants.map((r)=>DropdownMenuItem(value:r['id'].toString(),child:Text(r['name']))).toList(),onChanged:(v)=>setState(()=>selected=v)),
           const SizedBox(height:10),TextField(controller:name,decoration:const InputDecoration(labelText:'اسم صاحب المطعم',border:OutlineInputBorder())),
-          const SizedBox(height:10),TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'رقم الهاتف',border:OutlineInputBorder())),
+          const SizedBox(height:10),TextField(controller:username,decoration:const InputDecoration(labelText:'اسم المستخدم',border:OutlineInputBorder())),
           const SizedBox(height:10),TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة المرور (12 حرفاً على الأقل)',border:OutlineInputBorder())),
           if(error!=null)Padding(padding:const EdgeInsets.only(top:10),child:Text(error!,style:const TextStyle(color:Colors.red))),
           const SizedBox(height:12),FilledButton(onPressed:busy?null:createManager,style:FilledButton.styleFrom(backgroundColor:const Color(0xff176b4d),padding:const EdgeInsets.symmetric(vertical:14)),child:Text(busy?'جارٍ الحفظ...':'إنشاء حساب صاحب المطعم')),
@@ -117,13 +138,13 @@ class _ManagerPageState extends State<ManagerPage>{
   Future<void> load()async{try{final a=await api.request('GET','/v1/restaurant/live-locations');final b=await api.request('GET','/v1/restaurant/shift-end-requests');final c=await api.request('GET','/v1/restaurant/bikers');final d=await api.request('GET','/v1/restaurant/shifts');if(mounted)setState(()=>{locations=List<Map<String,dynamic>>.from(a['locations']),requests=List<Map<String,dynamic>>.from(b['requests']),bikers=List<Map<String,dynamic>>.from(c['bikers']),shifts=List<Map<String,dynamic>>.from(d['shifts']),error=null});}catch(e){if(mounted)setState(()=>error=e.toString());}}
 
   Future<void> addBiker()async{
-    final name=TextEditingController(),phone=TextEditingController(),password=TextEditingController();
+    final name=TextEditingController(),username=TextEditingController(),password=TextEditingController();
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('إضافة سائق'),content:Column(mainAxisSize:MainAxisSize.min,children:[
       TextField(controller:name,decoration:const InputDecoration(labelText:'اسم السائق')),
-      TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'رقم الهاتف')),
+      TextField(controller:username,decoration:const InputDecoration(labelText:'اسم المستخدم')),
       TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة مرور مؤقتة')),
     ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('إنشاء الحساب'))]));
-    if(ok==true){try{await api.request('POST','/v1/restaurant/bikers',body:{'fullName':name.text,'phone':phone.text,'password':password.text,'vehicleType':'motorcycle'});await load();}catch(e){setState(()=>error=e.toString());}}
+    if(ok==true){try{await api.request('POST','/v1/restaurant/bikers',body:{'fullName':name.text,'username':username.text,'password':password.text,'vehicleType':'motorcycle'});await load();}catch(e){setState(()=>error=e.toString());}}
   }
   Future<void> addShift()async{
     if(bikers.isEmpty){setState(()=>error='أضف سائقاً أولاً');return;}
@@ -141,14 +162,14 @@ class _ManagerPageState extends State<ManagerPage>{
   @override void dispose(){timer?.cancel();socket?.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     final points=locations.where((x)=>x['latitude']!=null&&x['longitude']!=null).toList();
-    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff0d3b2e),foregroundColor:Colors.white,title:const Text('لوحة صاحب المطعم',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:addBiker,tooltip:'إضافة سائق',icon:const Icon(Icons.person_add_alt_1_rounded)),IconButton(onPressed:addShift,tooltip:'جدولة شفت',icon:const Icon(Icons.add_alarm_rounded))]),
+    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff0d3b2e),foregroundColor:Colors.white,title:const Text('لوحة صاحب المطعم',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:()=>showChangePasswordDialog(context),tooltip:'تغيير كلمة المرور',icon:const Icon(Icons.lock_reset_rounded)),IconButton(onPressed:addBiker,tooltip:'إضافة سائق',icon:const Icon(Icons.person_add_alt_1_rounded)),IconButton(onPressed:addShift,tooltip:'جدولة شفت',icon:const Icon(Icons.add_alarm_rounded))]),
       body:ListView(padding:const EdgeInsets.all(14),children:[
         Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff0b3d2e),Color(0xff176b4d)]),borderRadius:BorderRadius.circular(20)),child:Row(children:[const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('مساحة عملك',style:TextStyle(color:Colors.white70)),SizedBox(height:5),Text('إدارة المطعم',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.bold)),Text('الطلبات والسائقون في مكان واحد',style:TextStyle(color:Colors.white70))])),Container(width:54,height:54,decoration:BoxDecoration(color:Colors.white.withOpacity(.15),borderRadius:BorderRadius.circular(16)),child:const Icon(Icons.storefront_rounded,color:Color(0xffffd36a),size:30))])),
         const SizedBox(height:12),Row(children:[Expanded(child:_managerStat('سائقون على الخريطة','${points.length}',Icons.delivery_dining_rounded)),const SizedBox(width:8),Expanded(child:_managerStat('طلبات إنهاء الشفت','${requests.length}',Icons.assignment_turned_in_rounded)),const SizedBox(width:8),Expanded(child:_managerStat('الشفتات','${shifts.length}',Icons.schedule_rounded))]),
         if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,style:const TextStyle(color:Colors.red))),
         const SizedBox(height:16),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('التتبع المباشر',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),TextButton.icon(onPressed:load,icon:const Icon(Icons.refresh),label:const Text('تحديث'))]),
         ClipRRect(borderRadius:BorderRadius.circular(18),child:SizedBox(height:250,child:FlutterMap(options:MapOptions(initialCenter:const LatLng(33.3152,44.3661),initialZoom:11),children:[
-          TileLayer(urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',userAgentPackageName:'com.zadfood.managerbiker'),
+          TileLayer(urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',userAgentPackageName:'com.track_biker.managerbiker'),
           MarkerLayer(markers:points.map((p)=>Marker(point:LatLng(double.parse(p['latitude'].toString()),double.parse(p['longitude'].toString())),width:130,height:55,child:Column(children:[const Icon(Icons.motorcycle_rounded,color:Color(0xff176b4d),size:28),Container(decoration:const BoxDecoration(color:Colors.white),padding:const EdgeInsets.all(3),child:Text('${p['biker_name']}'))])).toList()),
         ]))),
         const SizedBox(height:16),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('السائقون المباشرون',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),Text('${points.length} متصل')]),
@@ -215,7 +236,7 @@ class _BikerPageState extends State<BikerPage>{
   }
   Future<void> requestEnd()async{if(shift==null)return;setState(()=>busy=true);try{await api.request('POST','/v1/biker/shifts/${shift!['id']}/end-request',body:{});setState(()=>message='تم إرسال طلب إنهاء الشفت، انتظر موافقة المدير.');await loadShift();}catch(e){setState(()=>message=e.toString());}finally{setState(()=>busy=false);}}
   @override void dispose(){gps?.cancel();socket?.dispose();super.dispose();}
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('شفت السائق')),body:Center(child:Padding(padding:const EdgeInsets.all(24),child:shift==null?Text(message.isEmpty?'لا يوجد شفت حالي.':message):Column(mainAxisSize:MainAxisSize.min,children:[
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('شفت السائق'),actions:[IconButton(onPressed:()=>showChangePasswordDialog(context),tooltip:'تغيير كلمة المرور',icon:const Icon(Icons.lock_reset_rounded))]),body:Center(child:Padding(padding:const EdgeInsets.all(24),child:shift==null?Text(message.isEmpty?'لا يوجد شفت حالي.':message):Column(mainAxisSize:MainAxisSize.min,children:[
     const Icon(Icons.schedule,size:64,color:Color(0xff176b4d)),Text(shift!['restaurant_name']??'مطعمي',style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
     Text('من ${baghdadDisplay(shift!['scheduled_start'])} إلى ${baghdadDisplay(shift!['scheduled_end'])}',textAlign:TextAlign.center),const SizedBox(height:20),
     Text('الحالة: ${shift!['status']}'),if(message.isNotEmpty)Text(message),
