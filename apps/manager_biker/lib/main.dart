@@ -59,11 +59,34 @@ class ZadFoodApp extends StatelessWidget {
 
 class Api {
   String? token;
+  String? refreshToken;
   Map<String,dynamic>? user;
+  Future<bool> refresh() async {
+    refreshToken ??= await secureStore.read(key:'track_refresh_token');
+    if(refreshToken==null)return false;
+    try{
+      final response=await http.post(Uri.parse(apiBase+'/v1/auth/refresh'),headers:{'Content-Type':'application/json'},body:jsonEncode({'refreshToken':refreshToken}));
+      if(response.statusCode!=200)return false;
+      final data=jsonDecode(response.body) as Map<String,dynamic>;
+      token=data['token'];refreshToken=data['refreshToken'];
+      await secureStore.write(key:'track_session_token',value:token);
+      await secureStore.write(key:'track_refresh_token',value:refreshToken);
+      return true;
+    }catch(_){return false;}
+  }
+  Future<http.Response> send(String method,Uri uri,Map<String,String> headers,String encodedBody) =>
+    method=='GET'?http.get(uri,headers:headers):http.post(uri,headers:headers,body:encodedBody);
   Future<Map<String,dynamic>> request(String method,String path,{Map<String,dynamic>? body}) async {
     final uri=Uri.parse('$apiBase$path');
-    final headers={'Content-Type':'application/json',if(token!=null)'Authorization':'Bearer $token'};
-    final response=method=='GET'?await http.get(uri,headers:headers):await http.post(uri,headers:headers,body:jsonEncode(body??{}));
+    final encoded=jsonEncode(body??{});
+    var headers={'Content-Type':'application/json',if(token!=null)'Authorization':'Bearer $token'};
+    var response=await send(method,uri,headers,encoded);
+    if(response.statusCode==401&&token!=null&&path!='/v1/auth/login'&&path!='/v1/auth/refresh'&&path!='/v1/auth/logout'){
+      if(await refresh()){
+        headers={'Content-Type':'application/json','Authorization':'Bearer $token'};
+        response=await send(method,uri,headers,encoded);
+      }
+    }
     final data=jsonDecode(response.body) as Map<String,dynamic>;
     if(response.statusCode<200||response.statusCode>=300) throw Exception(data['error']??'request_failed');
     return data;
@@ -71,8 +94,8 @@ class Api {
 }
 final api=Api();
 Widget homeForRole() => api.user?['role']=='restaurant'?const ManagerPage():api.user?['role']=='admin'?const AdminPage():const BikerPage();
-Future<void> persistSession() async { if(api.token!=null) await secureStore.write(key:'track_session_token',value:api.token); }
-Future<void> clearSession() async { await secureStore.delete(key:'track_session_token'); api.token=null;api.user=null; }
+Future<void> persistSession() async { if(api.token!=null) await secureStore.write(key:'track_session_token',value:api.token); if(api.refreshToken!=null) await secureStore.write(key:'track_refresh_token',value:api.refreshToken); }
+Future<void> clearSession() async { final refresh=api.refreshToken; try{if(api.token!=null)await api.request('POST','/v1/auth/logout',body:{'refreshToken':refresh});}catch(_){} await secureStore.delete(key:'track_session_token');await secureStore.delete(key:'track_refresh_token');api.token=null;api.refreshToken=null;api.user=null; }
 Future<void> showAppSettings(BuildContext context) async {
  bool biometric=(await secureStore.read(key:'biometric_login_enabled'))=='true';
  bool supported=false;
@@ -147,7 +170,7 @@ class _LoginPageState extends State<LoginPage>{
   }
   Future<void> login() async {setState(()=>{busy=true,error=null});try{
     final d=await api.request('POST','/v1/auth/login',body:{'username':username.text.trim(),'password':password.text});
-    api.token=d['token'];api.user=Map<String,dynamic>.from(d['user']);await persistSession();
+    api.token=d['token'];api.refreshToken=d['refreshToken'];api.user=Map<String,dynamic>.from(d['user']);await persistSession();
     final role=api.user!['role'];
     if(role!='restaurant'&&role!='biker'&&role!='admin')throw Exception('نوع الحساب غير مدعوم');
     if(appMode=='driver'&&role!='biker')throw Exception('هذا التطبيق مخصص لحسابات السائقين فقط');
@@ -162,7 +185,7 @@ class _LoginPageState extends State<LoginPage>{
     TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة المرور',border:OutlineInputBorder())),
     if(error!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(error!,style:const TextStyle(color:Colors.red))),
     const SizedBox(height:20),FilledButton(onPressed:busy||restoring?null:login,child:Text(busy?'جارٍ الدخول...':'تسجيل الدخول')),
-    if(hasSavedSession&&!restoring)Padding(padding:const EdgeInsets.only(top:10),child:OutlinedButton.icon(onPressed:busy?null:()async{try{final ok=await localAuth.authenticate(localizedReason:'تأكيد هويتك لفتح Track');if(!ok)return;api.token=await secureStore.read(key:'track_session_token');final d=await api.request('GET','/v1/auth/session');api.user=Map<String,dynamic>.from(d['user']);if(context.mounted)Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>homeForRole()));}catch(e){if(mounted)setState(()=>error=e.toString());}},icon:const Icon(Icons.fingerprint),label:const Text('الدخول بالبصمة أو الوجه'))),
+    if(hasSavedSession&&!restoring)Padding(padding:const EdgeInsets.only(top:10),child:OutlinedButton.icon(onPressed:busy?null:()async{try{final ok=await localAuth.authenticate(localizedReason:'تأكيد هويتك لفتح Track');if(!ok)return;api.token=await secureStore.read(key:'track_session_token');api.refreshToken=await secureStore.read(key:'track_refresh_token');final d=await api.request('GET','/v1/auth/session');api.user=Map<String,dynamic>.from(d['user']);if(context.mounted)Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>homeForRole()));}catch(e){if(mounted)setState(()=>error=e.toString());}},icon:const Icon(Icons.fingerprint),label:const Text('الدخول بالبصمة أو الوجه'))),
   ])))));
 }
 
