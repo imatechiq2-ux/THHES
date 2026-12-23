@@ -129,6 +129,121 @@ app.post("/v1/orders/:id/status",auth,async(req:any,res)=>{
   res.json({orderId:req.params.id,status:parsed.data.status});
  }catch(e:any){await c.query("rollback");res.status(409).json({error:e.message});}finally{c.release();}
 });
+
+/* Restaurant-owned courier management and shift lifecycle. All timestamps are
+   stored as timestamptz; clients should display them in Asia/Baghdad. */
+async function restaurantForOwner(userId:string){
+ const r=await pool.query("select id from restaurants where owner_user_id=$1 and active=true limit 1",[userId]);
+ return r.rows[0]?.id as string|undefined;
+}
+app.post("/v1/restaurant/bikers",auth,roles("restaurant"),async(req:any,res)=>{
+ const parsed=z.object({fullName:z.string().min(2).max(100),phone:z.string().min(8).max(20),password:z.string().min(10).max(72),vehicleType:z.enum(["motorcycle","car","bicycle"]).default("motorcycle")}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
+ const restaurantId=await restaurantForOwner(req.user.sub); if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const c=await pool.connect();
+ try{
+  await c.query("begin");
+  const hash=await bcrypt.hash(parsed.data.password,12);
+  const u=await c.query("insert into users(phone_e164,password_hash,full_name,role) values($1,$2,$3,'biker') returning id,full_name,phone_e164,role",[parsed.data.phone,hash,parsed.data.fullName]);
+  await c.query("insert into biker_profiles(user_id,vehicle_type) values($1,$2)",[u.rows[0].id,parsed.data.vehicleType]);
+  await c.query("insert into restaurant_bikers(restaurant_id,biker_user_id) values($1,$2)",[restaurantId,u.rows[0].id]);
+  await c.query("commit"); res.status(201).json({biker:u.rows[0]});
+ }catch(e:any){await c.query("rollback");res.status(409).json({error:e.code==="23505"?"phone_already_registered":"biker_create_failed"});}finally{c.release();}
+});
+app.get("/v1/restaurant/bikers",auth,roles("restaurant"),async(req:any,res)=>{
+ const restaurantId=await restaurantForOwner(req.user.sub); if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const q=await pool.query("select u.id,u.full_name,u.phone_e164,rb.active,lp.latitude,lp.longitude,lp.speed_kmh,lp.movement_state,lp.recorded_at from restaurant_bikers rb join users u on u.id=rb.biker_user_id left join live_biker_locations lp on lp.biker_user_id=u.id and lp.restaurant_id=rb.restaurant_id where rb.restaurant_id=$1 order by u.full_name",[restaurantId]);
+ res.json({bikers:q.rows});
+});
+app.post("/v1/restaurant/shifts",auth,roles("restaurant"),async(req:any,res)=>{
+ const parsed=z.object({bikerUserId:z.string().uuid(),startsAt:z.string().datetime({offset:true}),endsAt:z.string().datetime({offset:true})}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
+ const start=new Date(parsed.data.startsAt),end=new Date(parsed.data.endsAt);
+ if(end<=start||end.getTime()-start.getTime()>24*60*60*1000)return res.status(400).json({error:"invalid_shift_range"});
+ const restaurantId=await restaurantForOwner(req.user.sub); if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const owned=await pool.query("select 1 from restaurant_bikers where restaurant_id=$1 and biker_user_id=$2 and active=true",[restaurantId,parsed.data.bikerUserId]);
+ if(!owned.rowCount)return res.status(404).json({error:"biker_not_found"});
+ const overlap=await pool.query("select 1 from biker_shifts where biker_user_id=$1 and status not in ('ended','cancelled') and tstzrange(scheduled_start,scheduled_end,'[)') && tstzrange($2::timestamptz,$3::timestamptz,'[)')",[parsed.data.bikerUserId,start.toISOString(),end.toISOString()]);
+ if(overlap.rowCount)return res.status(409).json({error:"shift_overlap"});
+ const q=await pool.query("insert into biker_shifts(restaurant_id,biker_user_id,scheduled_start,scheduled_end,created_by) values($1,$2,$3,$4,$5) returning *",[restaurantId,parsed.data.bikerUserId,start.toISOString(),end.toISOString(),req.user.sub]);
+ await notifyUser(parsed.data.bikerUserId,"تم تحديد شفت جديد","تمت إضافة شفت لك. افتح التطبيق لمشاهدة موعده.",{type:"shift_scheduled",shiftId:q.rows[0].id});
+ io.to("user:"+parsed.data.bikerUserId).emit("shift:scheduled",q.rows[0]);
+ res.status(201).json({shift:q.rows[0],timezone:"Asia/Baghdad"});
+});
+app.get("/v1/restaurant/shifts",auth,roles("restaurant"),async(req:any,res)=>{
+ const restaurantId=await restaurantForOwner(req.user.sub); if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const q=await pool.query("select s.*,u.full_name as biker_name from biker_shifts s join users u on u.id=s.biker_user_id where s.restaurant_id=$1 order by s.scheduled_start desc limit 250",[restaurantId]);
+ res.json({shifts:q.rows,timezone:"Asia/Baghdad"});
+});
+app.get("/v1/biker/shift",auth,roles("biker"),async(req:any,res)=>{
+ const q=await pool.query("select s.*,r.name as restaurant_name from biker_shifts s join restaurants r on r.id=s.restaurant_id where s.biker_user_id=$1 and s.status not in ('ended','cancelled') order by s.scheduled_start limit 1",[req.user.sub]);
+ res.json({shift:q.rows[0]??null,timezone:"Asia/Baghdad"});
+});
+app.post("/v1/biker/shifts/:id/start",auth,roles("biker"),async(req:any,res)=>{
+ const q=await pool.query("update biker_shifts set status='active',actual_started_at=coalesce(actual_started_at,now()) where id=$1 and biker_user_id=$2 and status in ('scheduled','awaiting_start') and scheduled_start<=now() and scheduled_end>now() returning *",[req.params.id,req.user.sub]);
+ if(!q.rowCount)return res.status(409).json({error:"shift_not_startable"});
+ io.to("user:"+q.rows[0].restaurant_id).emit("shift:started",q.rows[0]);
+ res.json({shift:q.rows[0]});
+});
+app.post("/v1/biker/shifts/:id/end-request",auth,roles("biker"),async(req:any,res)=>{
+ const parsed=z.object({note:z.string().max(300).optional()}).safeParse(req.body??{});if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
+ const c=await pool.connect();
+ try{
+  await c.query("begin");
+  const s=await c.query("select * from biker_shifts where id=$1 and biker_user_id=$2 for update",[req.params.id,req.user.sub]);
+  if(!s.rowCount||s.rows[0].status!=="active")throw new Error("shift_not_active");
+  const existing=await c.query("select id from shift_end_requests where shift_id=$1 and status='pending'",[req.params.id]);
+  if(existing.rowCount)throw new Error("request_already_pending");
+  const r=await c.query("insert into shift_end_requests(shift_id,restaurant_id,biker_user_id,biker_note) values($1,$2,$3,$4) returning *",[req.params.id,s.rows[0].restaurant_id,req.user.sub,parsed.data.note??null]);
+  await c.query("update biker_shifts set status='end_requested' where id=$1",[req.params.id]);
+  await c.query("commit");
+  const owner=await pool.query("select owner_user_id from restaurants where id=$1",[s.rows[0].restaurant_id]);
+  if(owner.rowCount)await notifyUser(owner.rows[0].owner_user_id,"طلب إنهاء شفت", "أرسل أحد السائقين طلباً لإنهاء شفته.",{type:"shift_end_request",requestId:r.rows[0].id,shiftId:req.params.id});
+  io.to("restaurant:"+s.rows[0].restaurant_id).emit("shift:end_request",r.rows[0]);
+  res.status(201).json({request:r.rows[0]});
+ }catch(e:any){await c.query("rollback");res.status(409).json({error:e.message});}finally{c.release();}
+});
+app.get("/v1/restaurant/shift-end-requests",auth,roles("restaurant"),async(req:any,res)=>{
+ const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const q=await pool.query("select er.*,u.full_name as biker_name,s.scheduled_start,s.scheduled_end from shift_end_requests er join users u on u.id=er.biker_user_id join biker_shifts s on s.id=er.shift_id where er.restaurant_id=$1 and er.status='pending' order by er.requested_at",[restaurantId]);
+ res.json({requests:q.rows});
+});
+app.post("/v1/restaurant/shift-end-requests/:id/decision",auth,roles("restaurant"),async(req:any,res)=>{
+ const parsed=z.object({decision:z.enum(["approve","reject"]),note:z.string().max(300).optional()}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
+ const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const c=await pool.connect();
+ try{
+  await c.query("begin");
+  const q=await c.query("select er.*,s.id as sid from shift_end_requests er join biker_shifts s on s.id=er.shift_id where er.id=$1 and er.restaurant_id=$2 and er.status='pending' for update",[req.params.id,restaurantId]);
+  if(!q.rowCount)throw new Error("request_not_found");
+  const status=parsed.data.decision==="approve"?"approved":"rejected";
+  await c.query("update shift_end_requests set status=$2,manager_note=$3,decided_at=now(),decided_by=$4 where id=$1",[req.params.id,status,parsed.data.note??null,req.user.sub]);
+  const shiftStatus=status==="approved"?"ended":"active";
+  const ended=await c.query("update biker_shifts set status=$2,actual_ended_at=case when $2='ended' then now() else actual_ended_at end where id=$1 returning *",[q.rows[0].sid,shiftStatus]);
+  if(status==="approved")await c.query("delete from live_biker_locations where biker_user_id=$1",[q.rows[0].biker_user_id]);
+  await c.query("commit");
+  await notifyUser(q.rows[0].biker_user_id,status==="approved"?"تمت الموافقة على إنهاء الشفت":"تم رفض طلب إنهاء الشفت",parsed.data.note??(status==="approved"?"انتهى الشفت.":"يرجى الاستمرار في الشفت."),{type:"shift_end_decision",decision:status,shiftId:q.rows[0].sid});
+  io.to("user:"+q.rows[0].biker_user_id).emit("shift:end_decision",{decision:status,shift:ended.rows[0],note:parsed.data.note??null});
+  res.json({decision:status,shift:ended.rows[0]});
+ }catch(e:any){await c.query("rollback");res.status(409).json({error:e.message});}finally{c.release();}
+});
+app.post("/v1/biker/location",auth,roles("biker"),async(req:any,res)=>{
+ const parsed=z.object({latitude:z.number().min(-90).max(90),longitude:z.number().min(-180).max(180),speedKmh:z.number().min(0).max(300).optional(),heading:z.number().min(0).max(360).optional(),accuracyM:z.number().min(0).max(10000).optional()}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
+ const shift=await pool.query("select id,restaurant_id from biker_shifts where biker_user_id=$1 and status in ('active','end_requested') order by actual_started_at desc limit 1",[req.user.sub]);
+ if(!shift.rowCount)return res.status(403).json({error:"no_active_shift"});
+ const d=parsed.data;const state=(d.speedKmh??0)<2?"stopped":"moving";
+ const q=await pool.query("insert into live_biker_locations(biker_user_id,restaurant_id,shift_id,latitude,longitude,speed_kmh,heading,accuracy_m,movement_state,recorded_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,now()) on conflict(biker_user_id) do update set restaurant_id=excluded.restaurant_id,shift_id=excluded.shift_id,latitude=excluded.latitude,longitude=excluded.longitude,speed_kmh=excluded.speed_kmh,heading=excluded.heading,accuracy_m=excluded.accuracy_m,movement_state=excluded.movement_state,recorded_at=now() returning *",[req.user.sub,shift.rows[0].restaurant_id,shift.rows[0].id,d.latitude,d.longitude,d.speedKmh??null,d.heading??null,d.accuracyM??null,state]);
+ io.to("restaurant:"+shift.rows[0].restaurant_id).emit("biker:location",q.rows[0]);
+ res.json({location:q.rows[0]});
+});
+app.get("/v1/restaurant/live-locations",auth,roles("restaurant"),async(req:any,res)=>{
+ const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const q=await pool.query("select l.*,u.full_name as biker_name from live_biker_locations l join users u on u.id=l.biker_user_id join biker_shifts s on s.id=l.shift_id where l.restaurant_id=$1 and s.status in ('active','end_requested') order by l.recorded_at desc",[restaurantId]);
+ res.json({locations:q.rows});
+});
+
 io.use((socket,next)=>{try{const token=socket.handshake.auth?.token;if(!token)return next(new Error("unauthorized"));socket.data.user=jwt.verify(token,secret) as unknown as Claims;next();}catch{return next(new Error("unauthorized"));}});
 io.on("connection",(socket)=>{const u=socket.data.user as Claims;socket.join(`user:${u.sub}`);if(u.restaurantId)socket.join(`restaurant:${u.restaurantId}`);const orderId=socket.handshake.auth?.orderId;if(typeof orderId==="string")socket.join(`order:${orderId}`);});
 
