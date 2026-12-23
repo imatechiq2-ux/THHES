@@ -130,6 +130,22 @@ app.post("/v1/orders/:id/status",auth,async(req:any,res)=>{
  }catch(e:any){await c.query("rollback");res.status(409).json({error:e.message});}finally{c.release();}
 });
 
+
+app.post("/v1/admin/restaurants/:restaurantId/manager",auth,roles("admin"),async(req:any,res)=>{
+ const parsed=z.object({fullName:z.string().min(2).max(100),phone:z.string().min(8).max(20),password:z.string().min(12).max(72)}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
+ const c=await pool.connect();
+ try{
+  await c.query("begin");
+  const r=await c.query("select id from restaurants where id=$1 and active=true",[req.params.restaurantId]);
+  if(!r.rowCount)throw new Error("restaurant_not_found");
+  const hash=await bcrypt.hash(parsed.data.password,12);
+  const u=await c.query("insert into users(phone_e164,password_hash,full_name,role) values($1,$2,$3,'restaurant') returning id,full_name,phone_e164,role",[parsed.data.phone,hash,parsed.data.fullName]);
+  await c.query("update restaurants set owner_user_id=$2 where id=$1",[req.params.restaurantId,u.rows[0].id]);
+  await c.query("commit");res.status(201).json({manager:u.rows[0],restaurantId:req.params.restaurantId});
+ }catch(e:any){await c.query("rollback");res.status(409).json({error:e.code==="23505"?"phone_already_registered":e.message==="restaurant_not_found"?e.message:"manager_create_failed"});}finally{c.release();}
+});
+
 /* Restaurant-owned courier management and shift lifecycle. All timestamps are
    stored as timestamptz; clients should display them in Asia/Baghdad. */
 async function restaurantForOwner(userId:string){
