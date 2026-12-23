@@ -23,8 +23,8 @@ class ZadFoodApp extends StatelessWidget {
   const ZadFoodApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false, title: 'Track Biker',
-    theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff176b4d)),useMaterial3: true),
+    debugShowCheckedModeBanner: false, title: 'Track Manager',
+    theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff1769c2)),useMaterial3: true),
     home: const LoginPage(),
   );
 }
@@ -77,7 +77,7 @@ class _LoginPageState extends State<LoginPage>{
     Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>api.user!['role']=='restaurant'?const ManagerPage():api.user!['role']=='admin'?const AdminPage():const BikerPage()));
   }catch(e){setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
   @override Widget build(BuildContext context)=>Scaffold(body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:420),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    const Icon(Icons.delivery_dining,size:70,color:Color(0xff176b4d)),const SizedBox(height:12),const Text('Track Biker',textAlign:TextAlign.center,style:TextStyle(fontSize:30,fontWeight:FontWeight.bold)),const Text('إدارة المطعم وتتبع السائقين',textAlign:TextAlign.center),const SizedBox(height:28),
+    const Icon(Icons.delivery_dining,size:70,color:Color(0xff176b4d)),const SizedBox(height:12),const Text('Track Manager',textAlign:TextAlign.center,style:TextStyle(fontSize:30,fontWeight:FontWeight.bold)),const Text('إدارة المطعم وتتبع السائقين',textAlign:TextAlign.center),const SizedBox(height:28),
     TextField(controller:username,decoration:const InputDecoration(labelText:'اسم المستخدم',border:OutlineInputBorder())),const SizedBox(height:12),
     TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة المرور',border:OutlineInputBorder())),
     if(error!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(error!,style:const TextStyle(color:Colors.red))),
@@ -105,36 +105,36 @@ class _AdminPageState extends State<AdminPage>{
   Future<void> createManager()async{if(selected==null){setState(()=>error='اختر المطعم أولاً');return;}setState(()=>{busy=true,error=null});try{final d=await api.request('POST','/v1/admin/restaurants/$selected/manager',body:{'fullName':name.text.trim(),'username':username.text.trim(),'password':password.text});if(mounted){setState(()=>error='تم إنشاء حساب صاحب المطعم بنجاح');name.clear();username.clear();password.clear();await load();}}catch(e){if(mounted)setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
   @override Widget build(BuildContext context){
     final shown=restaurants.where((r)=>(r['name']??'').toString().toLowerCase().contains(search.toLowerCase())).toList();
-    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff0d3b2e),foregroundColor:Colors.white,title:const Text('لوحة المدير العام',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:()=>showChangePasswordDialog(context),icon:const Icon(Icons.lock_reset_rounded),tooltip:'تغيير كلمة المرور'),IconButton(onPressed:load,icon:const Icon(Icons.refresh),tooltip:'تحديث')]),
+    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff082b55),foregroundColor:Colors.white,title:const Text('Track Manager • المدير العام',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:()=>showChangePasswordDialog(context),icon:const Icon(Icons.lock_reset_rounded),tooltip:'تغيير كلمة المرور'),IconButton(onPressed:load,icon:const Icon(Icons.refresh),tooltip:'تحديث')]),
       body:ListView(padding:const EdgeInsets.all(16),children:[
         Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff0b3d2e),Color(0xff176b4d)]),borderRadius:BorderRadius.circular(22)),child:Row(children:[const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('مرحباً بك في Track Biker',style:TextStyle(color:Colors.white70)),SizedBox(height:6),Text('إدارة المنصة',style:TextStyle(color:Colors.white,fontSize:24,fontWeight:FontWeight.bold)),Text('تحكم بالمطاعم وحسابات أصحابها',style:TextStyle(color:Colors.white70))])),Container(width:58,height:58,decoration:BoxDecoration(color:Colors.white.withOpacity(.14),borderRadius:BorderRadius.circular(18)),child:const Icon(Icons.admin_panel_settings_rounded,color:Color(0xffffd36a),size:34))])),
         const SizedBox(height:14),
         Row(children:[Expanded(child:_adminStat('المطاعم المسجلة','${restaurants.length}',Icons.storefront_rounded)),const SizedBox(width:10),Expanded(child:_adminStat('حسابات الإدارة','${restaurants.where((r)=>r['owner_user_id']!=null).length}',Icons.verified_user_rounded))]),
         const SizedBox(height:18),
-        FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:const Color(0xff176b4d),padding:const EdgeInsets.symmetric(vertical:16),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15))),onPressed:busy?null:createRestaurant,icon:const Icon(Icons.add_business_rounded),label:const Text('إضافة مطعم جديد',style:TextStyle(fontWeight:FontWeight.bold))),
+        FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:const Color(0xff1769c2),padding:const EdgeInsets.symmetric(vertical:16),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15))),onPressed:busy?null:createRestaurant,icon:const Icon(Icons.add_business_rounded),label:const Text('إضافة مطعم جديد',style:TextStyle(fontWeight:FontWeight.bold))),
         const SizedBox(height:18),
         const Text('المطاعم',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),
         const SizedBox(height:8),TextField(onChanged:(v)=>setState(()=>search=v),decoration:InputDecoration(hintText:'ابحث عن مطعم...',prefixIcon:const Icon(Icons.search),filled:true,fillColor:Colors.white,border:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:BorderSide.none))),
         const SizedBox(height:10),
         if(shown.isEmpty)Container(padding:const EdgeInsets.all(22),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16)),child:const Column(children:[Icon(Icons.store_mall_directory_outlined,size:42,color:Color(0xff6b8b7c)),SizedBox(height:8),Text('لا توجد مطاعم بعد. أضف أول مطعم للبدء.')]))
-        else ...shown.map((r)=>Card(color:Colors.white,elevation:0,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15),side:const BorderSide(color:Color(0xffe1eae4))),child:ListTile(leading:Container(width:44,height:44,decoration:BoxDecoration(color:const Color(0xffe7f2eb),borderRadius:BorderRadius.circular(13)),child:const Icon(Icons.storefront_rounded,color:Color(0xff176b4d))),title:Text(r['name']??'مطعم',style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text(r['owner_user_id']==null?'بانتظار تعيين صاحب المطعم':'حساب صاحب المطعم مرتبط'),trailing:const Icon(Icons.chevron_left),onTap:()=>setState(()=>selected=r['id'].toString())))),
-        const SizedBox(height:16),Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(18),border:Border.all(color:const Color(0xffe1eae4))),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        else ...shown.map((r)=>Card(color:Colors.white,elevation:0,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15),side:const BorderSide(color:Color(0xffe1eae4))),child:ListTile(leading:Container(width:44,height:44,decoration:BoxDecoration(color:const Color(0xffe8f1ff),borderRadius:BorderRadius.circular(13)),child:const Icon(Icons.storefront_rounded,color:Color(0xff176b4d))),title:Text(r['name']??'مطعم',style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text(r['owner_user_id']==null?'بانتظار تعيين صاحب المطعم':'حساب صاحب المطعم مرتبط'),trailing:const Icon(Icons.chevron_left),onTap:()=>setState(()=>selected=r['id'].toString())))),
+        const SizedBox(height:16),Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(18),border:Border.all(color:const Color(0xffdce8f7))),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           const Text('إنشاء حساب صاحب مطعم',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),const SizedBox(height:10),
           DropdownButtonFormField<String>(value:selected,decoration:const InputDecoration(labelText:'اختر المطعم',border:OutlineInputBorder()),items:restaurants.map((r)=>DropdownMenuItem(value:r['id'].toString(),child:Text(r['name']))).toList(),onChanged:(v)=>setState(()=>selected=v)),
           const SizedBox(height:10),TextField(controller:name,decoration:const InputDecoration(labelText:'اسم صاحب المطعم',border:OutlineInputBorder())),
           const SizedBox(height:10),TextField(controller:username,decoration:const InputDecoration(labelText:'اسم المستخدم',border:OutlineInputBorder())),
           const SizedBox(height:10),TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'كلمة المرور (12 حرفاً على الأقل)',border:OutlineInputBorder())),
           if(error!=null)Padding(padding:const EdgeInsets.only(top:10),child:Text(error!,style:const TextStyle(color:Colors.red))),
-          const SizedBox(height:12),FilledButton(onPressed:busy?null:createManager,style:FilledButton.styleFrom(backgroundColor:const Color(0xff176b4d),padding:const EdgeInsets.symmetric(vertical:14)),child:Text(busy?'جارٍ الحفظ...':'إنشاء حساب صاحب المطعم')),
+          const SizedBox(height:12),FilledButton(onPressed:busy?null:createManager,style:FilledButton.styleFrom(backgroundColor:const Color(0xff1769c2),padding:const EdgeInsets.symmetric(vertical:14)),child:Text(busy?'جارٍ الحفظ...':'إنشاء حساب صاحب المطعم')),
         ])),
       ]));
   }
 }
-Widget _adminStat(String title,String value,IconData icon)=>Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16),border:Border.all(color:const Color(0xffe1eae4))),child:Row(children:[Icon(icon,color:const Color(0xff176b4d)),const SizedBox(width:9),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(value,style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),Text(title,style:const TextStyle(fontSize:12,color:Colors.black54))]))]));
+Widget _adminStat(String title,String value,IconData icon)=>Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16),border:Border.all(color:const Color(0xffdce8f7))),child:Row(children:[Icon(icon,color:const Color(0xff1769c2)),const SizedBox(width:9),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(value,style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),Text(title,style:const TextStyle(fontSize:12,color:Colors.black54))]))]));
 class ManagerPage extends StatefulWidget {const ManagerPage({super.key});@override State<ManagerPage> createState()=>_ManagerPageState();}
 class _ManagerPageState extends State<ManagerPage>{
   List<Map<String,dynamic>> locations=[];List<Map<String,dynamic>> requests=[];List<Map<String,dynamic>> bikers=[];List<Map<String,dynamic>> shifts=[];Timer? timer;io.Socket? socket;String? error;
-  @override void initState(){super.initState();load();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:location',(_)=>load());socket!.on('shift:end_request',(_)=>load());timer=Timer.periodic(const Duration(seconds:15),(_)=>load());}
+  @override void initState(){super.initState();load();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:location',(_)=>load());socket!.on('shift:end_request',(_)=>load());timer=Timer.periodic(const Duration(seconds:1),(_)=>load());}
   Future<void> load()async{try{final a=await api.request('GET','/v1/restaurant/live-locations');final b=await api.request('GET','/v1/restaurant/shift-end-requests');final c=await api.request('GET','/v1/restaurant/bikers');final d=await api.request('GET','/v1/restaurant/shifts');if(mounted)setState(()=>{locations=List<Map<String,dynamic>>.from(a['locations']),requests=List<Map<String,dynamic>>.from(b['requests']),bikers=List<Map<String,dynamic>>.from(c['bikers']),shifts=List<Map<String,dynamic>>.from(d['shifts']),error=null});}catch(e){if(mounted)setState(()=>error=e.toString());}}
 
   Future<void> addBiker()async{
@@ -162,9 +162,9 @@ class _ManagerPageState extends State<ManagerPage>{
   @override void dispose(){timer?.cancel();socket?.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     final points=locations.where((x)=>x['latitude']!=null&&x['longitude']!=null).toList();
-    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff0d3b2e),foregroundColor:Colors.white,title:const Text('لوحة صاحب المطعم',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:()=>showChangePasswordDialog(context),tooltip:'تغيير كلمة المرور',icon:const Icon(Icons.lock_reset_rounded)),IconButton(onPressed:addBiker,tooltip:'إضافة سائق',icon:const Icon(Icons.person_add_alt_1_rounded)),IconButton(onPressed:addShift,tooltip:'جدولة شفت',icon:const Icon(Icons.add_alarm_rounded))]),
+    return Scaffold(backgroundColor:const Color(0xfff4f7f4),appBar:AppBar(backgroundColor:const Color(0xff082b55),foregroundColor:Colors.white,title:const Text('Track Manager • المطعم',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:()=>showChangePasswordDialog(context),tooltip:'تغيير كلمة المرور',icon:const Icon(Icons.lock_reset_rounded)),IconButton(onPressed:addBiker,tooltip:'إضافة سائق',icon:const Icon(Icons.person_add_alt_1_rounded)),IconButton(onPressed:addShift,tooltip:'جدولة شفت',icon:const Icon(Icons.add_alarm_rounded))]),
       body:ListView(padding:const EdgeInsets.all(14),children:[
-        Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff0b3d2e),Color(0xff176b4d)]),borderRadius:BorderRadius.circular(20)),child:Row(children:[const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('مساحة عملك',style:TextStyle(color:Colors.white70)),SizedBox(height:5),Text('إدارة المطعم',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.bold)),Text('الطلبات والسائقون في مكان واحد',style:TextStyle(color:Colors.white70))])),Container(width:54,height:54,decoration:BoxDecoration(color:Colors.white.withOpacity(.15),borderRadius:BorderRadius.circular(16)),child:const Icon(Icons.storefront_rounded,color:Color(0xffffd36a),size:30))])),
+        Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff0b3d2e),Color(0xff176b4d)]),borderRadius:BorderRadius.circular(20)),child:Row(children:[const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('مساحة عملك',style:TextStyle(color:Colors.white70)),SizedBox(height:5),Text('إدارة المطعم',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.bold)),Text('إدارة ومراقبة السائقين مباشرة',style:TextStyle(color:Colors.white70))])),Container(width:54,height:54,decoration:BoxDecoration(color:Colors.white.withOpacity(.15),borderRadius:BorderRadius.circular(16)),child:const Icon(Icons.storefront_rounded,color:Color(0xffffd36a),size:30))])),
         const SizedBox(height:12),Row(children:[Expanded(child:_managerStat('سائقون على الخريطة','${points.length}',Icons.delivery_dining_rounded)),const SizedBox(width:8),Expanded(child:_managerStat('طلبات إنهاء الشفت','${requests.length}',Icons.assignment_turned_in_rounded)),const SizedBox(width:8),Expanded(child:_managerStat('الشفتات','${shifts.length}',Icons.schedule_rounded))]),
         if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,style:const TextStyle(color:Colors.red))),
         const SizedBox(height:16),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('التتبع المباشر',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold,color:Color(0xff173b2f))),TextButton.icon(onPressed:load,icon:const Icon(Icons.refresh),label:const Text('تحديث'))]),
@@ -202,7 +202,7 @@ class _ManagerPageState extends State<ManagerPage>{
       ]));
   }
 }
-Widget _managerStat(String title,String value,IconData icon)=>Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:13),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(15),border:Border.all(color:const Color(0xffe1eae4))),child:Column(children:[Icon(icon,color:const Color(0xff176b4d)),const SizedBox(height:5),Text(value,style:const TextStyle(fontSize:21,fontWeight:FontWeight.bold)),Text(title,textAlign:TextAlign.center,style:const TextStyle(fontSize:10,color:Colors.black54))]));
+Widget _managerStat(String title,String value,IconData icon)=>Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:13),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(15),border:Border.all(color:const Color(0xffdce8f7))),child:Column(children:[Icon(icon,color:const Color(0xff1769c2)),const SizedBox(height:5),Text(value,style:const TextStyle(fontSize:21,fontWeight:FontWeight.bold)),Text(title,textAlign:TextAlign.center,style:const TextStyle(fontSize:10,color:Colors.black54))]));
 class BikerPage extends StatefulWidget {const BikerPage({super.key});@override State<BikerPage> createState()=>_BikerPageState();}
 class _BikerPageState extends State<BikerPage>{
   Map<String,dynamic>? shift;StreamSubscription<Position>? gps;io.Socket? socket;String message='';bool busy=false;
@@ -232,7 +232,7 @@ class _BikerPageState extends State<BikerPage>{
       ? AndroidSettings(
           accuracy:LocationAccuracy.high,
           distanceFilter:0,
-          intervalDuration:const Duration(seconds:10),
+          intervalDuration:const Duration(seconds:1),
           foregroundNotificationConfig:const ForegroundNotificationConfig(
             notificationTitle:'Track Biker - تتبع الشفت',
             notificationText:'موقعك يُشارك مع مدير مطعمك أثناء الشفت.',
