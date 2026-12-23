@@ -373,6 +373,14 @@ app.post("/v1/auth/register-customer",async(req:any,res)=>{
   res.status(201).json({user:u.rows[0],token,tokenType:"Bearer"});
  }catch(e:any){res.status(409).json({error:e.code==="23505"?"account_exists":"registration_failed"});}
 });
+app.get("/v1/auth/session",auth,roles("admin","restaurant","biker"),async(req:any,res)=>{
+ const q=await pool.query("select id,full_name,role,active from users where id=$1",[req.user.sub]);
+ if(!q.rowCount||!q.rows[0].active)return res.status(401).json({error:"session_invalid"});
+ const u=q.rows[0];let restaurantId=req.user.restaurantId??null;
+ if(u.role==="restaurant"){const r=await pool.query("select id from restaurants where owner_user_id=$1 and active=true limit 1",[u.id]);if(!r.rowCount)return res.status(403).json({error:"restaurant_not_configured"});restaurantId=r.rows[0].id;}
+ if(u.role==="biker"){const r=await pool.query("select restaurant_id from restaurant_bikers where biker_user_id=$1 and active=true limit 1",[u.id]);if(!r.rowCount)return res.status(403).json({error:"biker_not_assigned"});restaurantId=r.rows[0].restaurant_id;}
+ res.json({user:{id:u.id,fullName:u.full_name,role:u.role,restaurantId}});
+});
 app.post("/v1/auth/change-password",auth,roles("admin","restaurant","biker"),async(req:any,res)=>{
  const parsed=z.object({oldPassword:z.string().min(1).max(72),newPassword:z.string().min(12).max(72),confirmPassword:z.string().min(12).max(72)}).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
