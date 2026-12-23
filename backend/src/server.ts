@@ -131,6 +131,10 @@ app.post("/v1/orders/:id/status",auth,async(req:any,res)=>{
 });
 
 
+app.get("/v1/admin/restaurants",auth,roles("admin"),async(_req,res)=>{
+ const q=await pool.query("select id,name,owner_user_id,active from restaurants where active=true order by name");
+ res.json({restaurants:q.rows});
+});
 app.post("/v1/admin/restaurants/:restaurantId/manager",auth,roles("admin"),async(req:any,res)=>{
  const parsed=z.object({fullName:z.string().min(2).max(100),phone:z.string().min(8).max(20),password:z.string().min(12).max(72)}).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
