@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:geolocator/geolocator.dart';\nimport 'package:firebase_core/firebase_core.dart';\nimport 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:http/http.dart' as http;
+import 'package:geolocator/geolocator.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -13,8 +14,8 @@ final baghdad = tz.getLocation('Asia/Baghdad');
 DateTime baghdadNow() => tz.TZDateTime.now(baghdad);
 String baghdadDisplay(String value) => tz.TZDateTime.from(DateTime.parse(value), baghdad).toString().substring(0,16);
 
-const apiBase = String.fromEnvironment('ZADFOOD_API', defaultValue: 'https://thhes-production.up.railway.app');
-void main() { tzdata.initializeTimeZones(); runApp(const ZadFoodApp()); }
+const apiBase = String.fromEnvironment('ZADFOOD_API', defaultValue: 'https://zadfood-api-production.up.railway.app');
+Future<void> main() async { WidgetsFlutterBinding.ensureInitialized(); tzdata.initializeTimeZones(); await Firebase.initializeApp(); await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true); runApp(const ZadFoodApp()); }
 
 class ZadFoodApp extends StatelessWidget {
   const ZadFoodApp({super.key});
@@ -45,7 +46,10 @@ class _LoginPageState extends State<LoginPage>{
   final phone=TextEditingController(),password=TextEditingController(); bool busy=false; String? error;
   Future<void> login() async {setState(()=>{busy=true,error=null});try{
     final d=await api.request('POST','/v1/auth/login',body:{'phone':phone.text.trim(),'password':password.text});
-    api.token=d['token'];api.user=Map<String,dynamic>.from(d['user']);\n    final role=api.user!['role'];\n    if(role!='restaurant'&&role!='biker')throw Exception('هذا الحساب ليس حساب مدير مطعم أو سائق');\n    try { final push=await FirebaseMessaging.instance.getToken(); if(push!=null) await api.request('POST','/v1/device-tokens',body:{'token':push,'platform':'android'}); } catch (_) {}
+    api.token=d['token'];api.user=Map<String,dynamic>.from(d['user']);
+    final role=api.user!['role'];
+    if(role!='restaurant'&&role!='biker')throw Exception('هذا الحساب ليس حساب مدير مطعم أو سائق');
+    try { final push=await FirebaseMessaging.instance.getToken(); if(push!=null) await api.request('POST','/v1/device-tokens',body:{'token':push,'platform':'android'}); } catch (_) {}
     if(!mounted)return;
     Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>api.user!['role']=='restaurant'?const ManagerPage():const BikerPage()));
   }catch(e){setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
@@ -106,14 +110,51 @@ class BikerPage extends StatefulWidget {const BikerPage({super.key});@override S
 class _BikerPageState extends State<BikerPage>{
   Map<String,dynamic>? shift;StreamSubscription<Position>? gps;io.Socket? socket;String message='';bool busy=false;
   @override void initState(){super.initState();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('shift:end_decision',(data){if(data is Map&&data['decision']=='approved'){gps?.cancel();}loadShift();});socket!.on('shift:due',(_)=>loadShift());loadShift();}
-  Future<void> loadShift()async{try{final d=await api.request('GET','/v1/biker/shift');if(mounted)setState(()=>shift=d['shift']);if(d['shift']!=null&&['active','end_requested'].contains(d['shift']['status'])){await beginGps();}}catch(e){if(mounted)setState(()=>message=e.toString());}}
+  Future<void> loadShift()async{try{final d=await api.request('GET','/v1/biker/shift');if(mounted)setState(()=>shift=d['shift']);if(d['shift']!=null&&['active','end_requested'].contains(d['shift']['status'])&&gps==null){await beginGps();}}catch(e){if(mounted)setState(()=>message=e.toString());}}
   Future<void> start()async{if(shift==null)return;try{await api.request('POST','/v1/biker/shifts/${shift!['id']}/start');await loadShift();}catch(e){if(mounted)setState(()=>message=e.toString());}}
   Future<void> beginGps()async{
-    var permission=await Geolocator.checkPermission();if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
-    if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever){setState(()=>message='يجب السماح بالوصول إلى الموقع لتفعيل التتبع');return;}
-    gps?.cancel();gps=Geolocator.getPositionStream(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high,distanceFilter:10)).listen((p)async{
-      try{await api.request('POST','/v1/biker/location',body:{'latitude':p.latitude,'longitude':p.longitude,'speedKmh':(p.speed*3.6).clamp(0,300),'heading':p.heading,'accuracyM':p.accuracy});}catch(_){}
-    });
+    if(!await Geolocator.isLocationServiceEnabled()){
+      if(mounted)setState(()=>message='فعّل خدمة الموقع GPS أولاً.');
+      await Geolocator.openLocationSettings();
+      return;
+    }
+    var permission=await Geolocator.checkPermission();
+    if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
+    if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever){
+      if(mounted)setState(()=>message='يجب السماح بالوصول إلى الموقع لتفعيل التتبع.');
+      await Geolocator.openAppSettings();
+      return;
+    }
+    if(permission!=LocationPermission.always){
+      if(mounted)setState(()=>message='للتتبع عند إغلاق الشاشة، افتح إعدادات التطبيق واختر الموقع: السماح طوال الوقت، ثم ارجع واضغط إعادة تفعيل GPS.');
+      await Geolocator.openAppSettings();
+      return;
+    }
+    gps?.cancel();
+    final LocationSettings settings=defaultTargetPlatform==TargetPlatform.android
+      ? AndroidSettings(
+          accuracy:LocationAccuracy.high,
+          distanceFilter:10,
+          intervalDuration:const Duration(seconds:10),
+          foregroundNotificationConfig:const ForegroundNotificationConfig(
+            notificationTitle:'ZadFood - تتبع الشفت',
+            notificationText:'موقعك يُشارك مع مدير مطعمك أثناء الشفت.',
+            notificationChannelName:'تتبع السائقين',
+            enableWakeLock:true,
+            setOngoing:true,
+          ),
+        )
+      : const LocationSettings(accuracy:LocationAccuracy.high,distanceFilter:10);
+    gps=Geolocator.getPositionStream(locationSettings:settings).listen((p)async{
+      try{
+        await api.request('POST','/v1/biker/location',body:{
+          'latitude':p.latitude,'longitude':p.longitude,
+          'speedKmh':(p.speed*3.6).clamp(0,300),
+          'heading':p.heading,'accuracyM':p.accuracy
+        });
+      }catch(_){}
+    },onError:(e){if(mounted)setState(()=>message='تعذر قراءة GPS: $e');});
+    if(mounted)setState(()=>message='التتبع المباشر يعمل.');
   }
   Future<void> requestEnd()async{if(shift==null)return;setState(()=>busy=true);try{await api.request('POST','/v1/biker/shifts/${shift!['id']}/end-request',body:{});setState(()=>message='تم إرسال طلب إنهاء الشفت، انتظر موافقة المدير.');await loadShift();}catch(e){setState(()=>message=e.toString());}finally{setState(()=>busy=false);}}
   @override void dispose(){gps?.cancel();socket?.dispose();super.dispose();}
@@ -124,7 +165,8 @@ class _BikerPageState extends State<BikerPage>{
     const SizedBox(height:18),
     if(shift!['status']=='awaiting_start')FilledButton(onPressed:start,child:const Text('بدء الشفت والتتبع')),
     if(shift!['status']=='scheduled')const Text('ينتظر موعد بداية الشفت'),
-    if(shift!['status']=='active')... [FilledButton(onPressed:busy?null:requestEnd,child:const Text('طلب إنهاء الشفت')),OutlinedButton(onPressed:beginGps,child:const Text('إعادة تفعيل GPS'))],
+    if(shift!['status']=='active')FilledButton(onPressed:busy?null:requestEnd,child:const Text('طلب إنهاء الشفت')),
+    if(shift!['status']=='active')OutlinedButton(onPressed:beginGps,child:const Text('إعادة تفعيل GPS')),
     if(shift!['status']=='end_requested')const Text('طلبك بانتظار موافقة المدير'),
   ]))));
 }
