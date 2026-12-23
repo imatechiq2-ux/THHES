@@ -1,4 +1,4 @@
-name: Build ZadFood Manager and Biker APK
+name: Build Track Biker APK
 on:
   push:
     branches: [feature/manager-biker-tracking-shifts]
@@ -80,7 +80,7 @@ jobs:
           text = text.replace("<manifest", "<manifest", 1)
           close = text.find(">")
           text = text[:close+1] + "\n" + "\n".join(missing) + text[close+1:]
-          text = text.replace('android:label="zadfood_manager_biker"', 'android:label="ZadFood Manager"')
+          text = text.replace('android:label="zadfood_manager_biker"', 'android:label="Track Biker"')
           manifest.write_text(text)
           PY
       - name: Resolve Flutter packages
@@ -98,7 +98,7 @@ jobs:
       - name: Publish APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ZadFood-Manager-Biker-APK
+          name: Track-Biker-APK
           path: apps/manager_biker/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 30
