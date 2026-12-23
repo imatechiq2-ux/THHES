@@ -148,7 +148,7 @@ export function registerChatRoutes(
 
   app.post("/v1/chat/conversations/:id/messages", auth, async (req: Request, res: Response) => {
     const user = (req as AuthenticatedRequest).user;
-    const conversation = await canAccessConversation(pool, user, req.params.id);
+    const conversation = await canAccessConversation(pool, user, String(req.params.id));
     if (!conversation) return res.status(404).json({ error: "conversation_not_found" });
     const parsed = z.object({
       type: z.enum(["text", "image", "audio"]),
