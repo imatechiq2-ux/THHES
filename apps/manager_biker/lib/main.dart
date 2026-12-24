@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -140,17 +141,17 @@ class TrackApp extends StatelessWidget {
         themeMode:mode,
         theme:ThemeData(
           useMaterial3:true,brightness:Brightness.light,
-          scaffoldBackgroundColor:appMode=='driver'?const Color(0xfff2f7f3):const Color(0xfff2f6fc),
-          colorScheme:ColorScheme.fromSeed(seedColor:appMode=='driver'?const Color(0xff08a83e):const Color(0xff0879df),brightness:Brightness.light,surface:Colors.white),
-          appBarTheme:AppBarTheme(backgroundColor:appMode=='driver'?const Color(0xff063d20):const Color(0xff082d63),foregroundColor:Colors.white,elevation:0,centerTitle:false,titleTextStyle:const TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:Colors.white)),
+          scaffoldBackgroundColor:appMode=='driver'?const Color(0xfffff8f3):const Color(0xfff2f6fc),
+          colorScheme:ColorScheme.fromSeed(seedColor:appMode=='driver'?const Color(0xffF47721):const Color(0xff0879df),brightness:Brightness.light,surface:Colors.white),
+          appBarTheme:AppBarTheme(backgroundColor:appMode=='driver'?const Color(0xff21160f):const Color(0xff082d63),foregroundColor:Colors.white,elevation:0,centerTitle:false,titleTextStyle:const TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:Colors.white)),
           cardTheme:CardThemeData(color:Colors.white,elevation:1,shadowColor:const Color(0x160b2545),margin:const EdgeInsets.symmetric(vertical:6,horizontal:2),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:Color(0xffe7edf3)))),
-          inputDecorationTheme:InputDecorationTheme(filled:true,fillColor:Colors.white,contentPadding:const EdgeInsets.symmetric(horizontal:16,vertical:15),border:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:const BorderSide(color:Color(0xffd8e2ec))),enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:const BorderSide(color:Color(0xffd8e2ec))),focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:BorderSide(color:appMode=='driver'?const Color(0xff08a83e):const Color(0xff0879df),width:2))),
-          filledButtonTheme:FilledButtonThemeData(style:FilledButton.styleFrom(backgroundColor:appMode=='driver'?const Color(0xff08a83e):const Color(0xff0879df),foregroundColor:Colors.white,minimumSize:const Size(48,52),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15)),textStyle:const TextStyle(fontWeight:FontWeight.w800,fontSize:15))),
-          navigationBarTheme:NavigationBarThemeData(backgroundColor:Colors.white,indicatorColor:appMode=='driver'?const Color(0xffd9f8e2):const Color(0xffdcecff),labelTextStyle:WidgetStateProperty.resolveWith((s)=>TextStyle(fontWeight:s.contains(WidgetState.selected)?FontWeight.w800:FontWeight.w500,fontSize:11))),
+          inputDecorationTheme:InputDecorationTheme(filled:true,fillColor:Colors.white,contentPadding:const EdgeInsets.symmetric(horizontal:16,vertical:15),border:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:const BorderSide(color:Color(0xffd8e2ec))),enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:const BorderSide(color:Color(0xffd8e2ec))),focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:BorderSide(color:appMode=='driver'?const Color(0xffF47721):const Color(0xff0879df),width:2))),
+          filledButtonTheme:FilledButtonThemeData(style:FilledButton.styleFrom(backgroundColor:appMode=='driver'?const Color(0xffF47721):const Color(0xff0879df),foregroundColor:Colors.white,minimumSize:const Size(48,52),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15)),textStyle:const TextStyle(fontWeight:FontWeight.w800,fontSize:15))),
+          navigationBarTheme:NavigationBarThemeData(backgroundColor:Colors.white,indicatorColor:appMode=='driver'?const Color(0xffffeadb):const Color(0xffdcecff),labelTextStyle:WidgetStateProperty.resolveWith((s)=>TextStyle(fontWeight:s.contains(WidgetState.selected)?FontWeight.w800:FontWeight.w500,fontSize:11))),
         ),
         darkTheme:ThemeData(
           useMaterial3:true,brightness:Brightness.dark,
-          colorScheme:ColorScheme.fromSeed(seedColor:appMode=='driver'?const Color(0xff08a83e):const Color(0xff0879df),brightness:Brightness.dark),
+          colorScheme:ColorScheme.fromSeed(seedColor:appMode=='driver'?const Color(0xffF47721):const Color(0xff0879df),brightness:Brightness.dark),
           scaffoldBackgroundColor:const Color(0xff101820),
           appBarTheme:AppBarTheme(backgroundColor:appMode=='driver'?const Color(0xff062c1a):const Color(0xff101f35),foregroundColor:Colors.white),
           cardTheme:CardThemeData(color:const Color(0xff1b2732),elevation:1,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18))),
@@ -342,24 +343,16 @@ class _LoginPageState extends State<LoginPage>{
   }catch(e){setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
   @override Widget build(BuildContext context){
     final driver=appMode=='driver';
-    final primary=driver?const Color(0xff08a83e):const Color(0xff0879df);
-    final dark=driver?const Color(0xff063d20):const Color(0xff082d63);
+    final primary=driver?const Color(0xffF47721):const Color(0xff0879df);
+    final dark=driver?const Color(0xff21160f):const Color(0xff082d63);
     return Scaffold(
       body:Container(
-        decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[dark,driver?const Color(0xffeaf6ed):const Color(0xffeaf2fc),driver?const Color(0xfff2f7f3):const Color(0xfff2f6fc)],stops:const [0,0.43,1])),
+        decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[dark,driver?const Color(0xfffff1e7):const Color(0xffeaf2fc),driver?const Color(0xfffff8f3):const Color(0xfff2f6fc)],stops:const [0,0.43,1])),
         child:SafeArea(child:Center(child:SingleChildScrollView(
           padding:const EdgeInsets.symmetric(horizontal:22,vertical:28),
           child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:430),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
             const SizedBox(height:10),
-            Center(child:Container(
-              width:116,height:116,
-              decoration:BoxDecoration(color:dark,borderRadius:BorderRadius.circular(32),border:Border.all(color:primary,width:2),boxShadow:[BoxShadow(color:primary.withOpacity(.28),blurRadius:28,spreadRadius:2)]),
-              child:Stack(alignment:Alignment.center,children:[
-                Icon(driver?Icons.two_wheeler:Icons.shield_outlined,size:72,color:Colors.white),
-                Positioned(right:15,top:12,child:Icon(Icons.location_on,color:primary,size:30)),
-                if(!driver)const Positioned(bottom:13,child:Icon(Icons.groups_rounded,color:Colors.white,size:25)),
-              ]),
-            )),
+            Center(child:Container(width:124,height:124,clipBehavior:Clip.antiAlias,decoration:BoxDecoration(borderRadius:BorderRadius.circular(30),boxShadow:[BoxShadow(color:primary.withOpacity(.24),blurRadius:28,spreadRadius:2)]),child:SvgPicture.asset(driver?'assets/track_biker_icon.svg':'assets/track_manager_icon.svg',fit:BoxFit.cover))),
             const SizedBox(height:18),
             Text(driver?'Track Biker':'Track Manager',textAlign:TextAlign.center,style:TextStyle(fontSize:30,fontWeight:FontWeight.w900,color:Colors.white,letterSpacing:.2)),
             Text(driver?'تطبيق السائقين والتتبع المباشر':'لوحة الإدارة ومراقبة السائقين',textAlign:TextAlign.center,style:const TextStyle(fontSize:14,color:Colors.white70,fontWeight:FontWeight.w600)),
@@ -633,7 +626,7 @@ class _ManagerPageState extends State<ManagerPage>{
         radius:radius,
         backgroundColor:const Color(0xffe5f2eb),
         backgroundImage:url==null?null:NetworkImage(url),
-        child:url==null?const Icon(Icons.delivery_dining_rounded,color:Color(0xff176b4d)):null,
+        child:url==null?const Icon(Icons.delivery_dining_rounded,color:Color(0xffa84b12)):null,
       );
     }
     return Scaffold(
@@ -673,7 +666,7 @@ class _ManagerPageState extends State<ManagerPage>{
             Container(
               padding:const EdgeInsets.all(20),
               decoration:BoxDecoration(
-                gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xff0b3d2e),Color(0xff176b4d)]),
+                gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xff0b3d2e),Color(0xffa84b12)]),
                 borderRadius:BorderRadius.circular(24),
                 boxShadow:const [BoxShadow(color:Color(0x220b3d2e),blurRadius:18,offset:Offset(0,8))],
               ),
@@ -750,7 +743,7 @@ class _ManagerPageState extends State<ManagerPage>{
             const SizedBox(height:20),
             Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
               const Text('السائقون المباشرون',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
-              Text('${points.length} متصل',style:const TextStyle(color:Color(0xff176b4d),fontWeight:FontWeight.bold)),
+              Text('${points.length} متصل',style:const TextStyle(color:Color(0xffa84b12),fontWeight:FontWeight.bold)),
             ]),
             if(points.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(18),child:Text('لا توجد مواقع مباشرة حالياً. تأكد من أن السائق بدأ الشفت وفعّل GPS.'))),
             ...points.map((p)=>Card(
@@ -792,7 +785,7 @@ class _ManagerPageState extends State<ManagerPage>{
             ...alerts.take(8).map((a)=>Card(child:ListTile(leading:Icon(a['severity']=='urgent'?Icons.warning_rounded:Icons.notifications_active_rounded,color:a['severity']=='urgent'?Colors.red:Colors.orange),title:Text('${a['biker_name']}: ${a['title']}'),subtitle:Text(a['message']),trailing:Text(a['acknowledged_at']==null?'بانتظار الاطلاع':'تم الاطلاع')))),
             const SizedBox(height:18),
             const Text('جدول الشفتات',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
-            ...shifts.take(12).map((sh)=>Card(color:Colors.white,elevation:0,child:ListTile(leading:const Icon(Icons.event_available,color:Color(0xff176b4d)),title:Text(sh['biker_name']??'سائق'),subtitle:Text('${baghdadDisplay(sh['scheduled_start'])} — ${baghdadDisplay(sh['scheduled_end'])}'),trailing:Text(sh['status'])))),
+            ...shifts.take(12).map((sh)=>Card(color:Colors.white,elevation:0,child:ListTile(leading:const Icon(Icons.event_available,color:Color(0xffa84b12)),title:Text(sh['biker_name']??'سائق'),subtitle:Text('${baghdadDisplay(sh['scheduled_start'])} — ${baghdadDisplay(sh['scheduled_end'])}'),trailing:Text(sh['status'])))),
             const SizedBox(height:18),
             const Text('تقارير ساعات العمل',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
             ...reports.map((r)=>Card(color:Colors.white,child:ListTile(leading:const Icon(Icons.query_stats,color:Color(0xff1769c2)),title:Text(r['biker_name']??'سائق'),subtitle:Text('عدد الشفتات: ${r['shifts_count']} • ساعات العمل: ${r['worked_hours']}'),trailing:Text('منتهية: ${r['ended_shifts']}')))),
@@ -940,7 +933,7 @@ class _BikerPageState extends State<BikerPage>{
       ? 'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}?access_token=$mapboxAccessToken'
       : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
     return Scaffold(
-      backgroundColor:const Color(0xfff2f7f3),
+      backgroundColor:const Color(0xfffff8f3),
       drawer:buildPreferencesDrawer(context),
       appBar:AppBar(
         leading:Builder(builder:(ctx)=>IconButton(icon:const Icon(Icons.menu),onPressed:()=>Scaffold.of(ctx).openDrawer())),
@@ -956,9 +949,9 @@ class _BikerPageState extends State<BikerPage>{
         child:ListView(padding:const EdgeInsets.fromLTRB(16,16,16,28),children:[
           Container(
             padding:const EdgeInsets.all(20),
-            decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff063d20),Color(0xff0b8a4b)]),borderRadius:BorderRadius.circular(23)),
+            decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff21160f),Color(0xffe86c16)]),borderRadius:BorderRadius.circular(23)),
             child:Row(children:[
-              CircleAvatar(radius:31,backgroundColor:Colors.white,backgroundImage:photoOk?NetworkImage(photo):null,child:photoOk?null:const Icon(Icons.person,color:Color(0xff176b4d),size:34)),
+              CircleAvatar(radius:31,backgroundColor:Colors.white,backgroundImage:photoOk?NetworkImage(photo):null,child:photoOk?null:const Icon(Icons.person,color:Color(0xffa84b12),size:34)),
               const SizedBox(width:13),
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 const Text('أهلاً بك',style:TextStyle(color:Colors.white70)),
@@ -977,13 +970,13 @@ class _BikerPageState extends State<BikerPage>{
             ]))),
             const SizedBox(width:9),
             Expanded(child:Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(17)),child:Column(children:[
-              const Icon(Icons.schedule_rounded,color:Color(0xff176b4d),size:25),
+              const Icon(Icons.schedule_rounded,color:Color(0xffa84b12),size:25),
               const SizedBox(height:5),Text(shift==null?'—':shift!['status'].toString(),style:const TextStyle(fontWeight:FontWeight.w900)),
               const Text('حالة الشفت',style:TextStyle(fontSize:11,color:Colors.black54)),
             ]))),
             const SizedBox(width:9),
             Expanded(child:Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(17)),child:Column(children:[
-              const Icon(Icons.notifications_active_outlined,color:Color(0xff176b4d),size:25),
+              const Icon(Icons.notifications_active_outlined,color:Color(0xffa84b12),size:25),
               const SizedBox(height:5),Text('${alerts.where((a)=>a['acknowledged_at']==null).length}',style:const TextStyle(fontWeight:FontWeight.w900)),
               const Text('تنبيهات جديدة',style:TextStyle(fontSize:11,color:Colors.black54)),
             ]))),
