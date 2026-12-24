@@ -21,6 +21,7 @@ import 'package:http/http.dart' as http;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:maplibre_gl/maplibre_gl.dart' as maplibre;
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
@@ -893,8 +894,7 @@ class _ManagerPageState extends State<ManagerPage>{
     }
     await showDialog<void>(context:context,builder:(dialogContext)=>StatefulBuilder(builder:(ctx,refresh){
       final valid=points.where((p)=>p['latitude']!=null&&p['longitude']!=null).toList();
-      final coords=valid.map((p)=>LatLng(double.parse(p['latitude'].toString()),double.parse(p['longitude'].toString()))).toList();
-      final center=coords.isEmpty?const LatLng(33.3152,44.3661):coords[coords.length~/2];
+      final coords=valid.map((p)=>maplibre.LatLng(double.parse(p['latitude'].toString()),double.parse(p['longitude'].toString()))).toList();
       Widget chip(String label,Duration duration){final active=rangeLabel==label;return Padding(padding:const EdgeInsets.only(left:5),child:ChoiceChip(label:Text(label),selected:active,onSelected:(_){to=DateTime.now();from=to.subtract(duration);rangeLabel=label;fetch(refresh);}));}
       Widget todayChip()=>Padding(padding:const EdgeInsets.only(left:5),child:ChoiceChip(label:const Text('اليوم'),selected:rangeLabel=='اليوم',onSelected:(_){final n=baghdadNow();from=DateTime(n.year,n.month,n.day);to=DateTime.now();rangeLabel='اليوم';fetch(refresh);}));
       return AlertDialog(
