@@ -316,6 +316,7 @@ app.post("/v1/biker/location",auth,roles("biker"),async(req:any,res)=>{
    recorded_at=now()
   returning *`,
  [req.user.sub,shift.rows[0].restaurant_id,shift.rows[0].id,d.latitude,d.longitude,d.speedKmh??null,d.heading??null,d.accuracyM??null,state]);
+ await ensureBikerHistoryTable();
  await pool.query("insert into biker_location_history(restaurant_id,biker_user_id,shift_id,latitude,longitude,speed_kmh,accuracy_m,movement_state,recorded_at) values($1,$2,$3,$4,$5,$6,$7,$8,now())",[shift.rows[0].restaurant_id,req.user.sub,shift.rows[0].id,d.latitude,d.longitude,d.speedKmh??null,d.accuracyM??null,state]);
  const location={...q.rows[0],biker_name:shift.rows[0].full_name,full_name:shift.rows[0].full_name};
  io.to("restaurant:"+shift.rows[0].restaurant_id).emit("biker:location",location);
