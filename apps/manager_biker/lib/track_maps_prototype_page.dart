@@ -34,6 +34,7 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
   Map<String, dynamic>? _destination;
   Line? _routeLine;
   Circle? _destinationCircle;
+  Symbol? _driverSymbol;
   bool _styleLoaded = false;
   bool _searching = false;
   bool _routing = false;
@@ -99,6 +100,7 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
     if (!mounted) return;
     setState(() => _position = p);
     final point = LatLng(p.latitude, p.longitude);
+    await _updateDriverSymbol(point, p.heading);
     if (_following && _map != null) {
       await _map!.animateCamera(
         CameraUpdate.newCameraPosition(
@@ -243,6 +245,28 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
     }
   }
 
+  Future<void> _updateDriverSymbol(LatLng point, double heading) async {
+    final map = _map;
+    if (map == null || !_styleLoaded) return;
+    final rotation = heading.isFinite && heading >= 0 ? heading : 0.0;
+    final options = SymbolOptions(
+      geometry: point,
+      textField: '▲',
+      textSize: 30,
+      textColor: '#0879df',
+      textHaloColor: '#ffffff',
+      textHaloWidth: 2,
+      textRotate: rotation,
+      textAllowOverlap: true,
+      textIgnorePlacement: true,
+    );
+    if (_driverSymbol == null) {
+      _driverSymbol = await map.addSymbol(options);
+    } else {
+      await map.updateSymbol(_driverSymbol!, options);
+    }
+  }
+
   Future<void> _drawRoute(LatLng destination) async {
     final map = _map;
     if (map == null || !_styleLoaded) return;
@@ -353,9 +377,6 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
   @override
   Widget build(BuildContext context) {
     final speed = _position == null ? null : (_position!.speed * 3.6).clamp(0, 300);
-    final heading = _position != null && _position!.heading >= 0
-        ? _position!.heading
-        : 0.0;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Track Maps - الملاحة'),
@@ -392,6 +413,12 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
             onStyleLoadedCallback: () async {
               if (!mounted) return;
               setState(() => _styleLoaded = true);
+              if (_position != null) {
+                await _updateDriverSymbol(
+                  LatLng(_position!.latitude, _position!.longitude),
+                  _position!.heading,
+                );
+              }
               if (_destination != null) {
                 await _drawRoute(_destination!['point'] as LatLng);
               }
@@ -407,25 +434,6 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
             zoomGesturesEnabled: true,
             scrollGesturesEnabled: true,
           ),
-          if (_position != null)
-            IgnorePointer(
-              child: Center(
-                child: Transform.rotate(
-                  angle: heading * math.pi / 180,
-                  child: Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: const Color(0xff0879df), width: 3),
-                      boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 8)],
-                    ),
-                    child: const Icon(Icons.navigation_rounded, color: Color(0xff0879df), size: 31),
-                  ),
-                ),
-              ),
-            ),
           Positioned(
             left: 12,
             right: 12,
