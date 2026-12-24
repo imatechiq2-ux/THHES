@@ -217,19 +217,31 @@ app.get("/v1/restaurant/bikers",auth,roles("restaurant"),async(req:any,res)=>{
  res.json({bikers:q.rows});
 });
 app.post("/v1/restaurant/shifts",auth,roles("restaurant"),async(req:any,res)=>{
- const parsed=z.object({bikerUserId:z.string().uuid(),startsAt:z.string().datetime({offset:true}),endsAt:z.string().datetime({offset:true})}).safeParse(req.body);
+ const parsed=z.object({bikerUserId:z.string().uuid(),startsAt:z.string().datetime({offset:true}),endsAt:z.string().datetime({offset:true}),durationDays:z.union([z.literal(1),z.literal(10),z.literal(15),z.literal(30)]).default(1)}).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
- const start=new Date(parsed.data.startsAt),end=new Date(parsed.data.endsAt);
- if(end<=start||end.getTime()-start.getTime()>24*60*60*1000)return res.status(400).json({error:"invalid_shift_range"});
- const restaurantId=await restaurantForOwner(req.user.sub); if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const start=new Date(parsed.data.startsAt),end=new Date(parsed.data.endsAt),durationMs=end.getTime()-start.getTime();
+ if(durationMs<=0||durationMs>24*60*60*1000)return res.status(400).json({error:"invalid_shift_range"});
+ const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
  const owned=await pool.query("select 1 from restaurant_bikers where restaurant_id=$1 and biker_user_id=$2 and active=true",[restaurantId,parsed.data.bikerUserId]);
  if(!owned.rowCount)return res.status(404).json({error:"biker_not_found"});
- const overlap=await pool.query("select 1 from biker_shifts where biker_user_id=$1 and status not in ('ended','cancelled') and tstzrange(scheduled_start,scheduled_end,'[)') && tstzrange($2::timestamptz,$3::timestamptz,'[)')",[parsed.data.bikerUserId,start.toISOString(),end.toISOString()]);
- if(overlap.rowCount)return res.status(409).json({error:"shift_overlap"});
- const q=await pool.query("insert into biker_shifts(restaurant_id,biker_user_id,scheduled_start,scheduled_end,created_by) values($1,$2,$3,$4,$5) returning *",[restaurantId,parsed.data.bikerUserId,start.toISOString(),end.toISOString(),req.user.sub]);
- await notifyUser(parsed.data.bikerUserId,"تم تحديد شفت جديد","تمت إضافة شفت لك. افتح التطبيق لمشاهدة موعده.",{type:"shift_scheduled",shiftId:q.rows[0].id});
- io.to("user:"+parsed.data.bikerUserId).emit("shift:scheduled",q.rows[0]);
- res.status(201).json({shift:q.rows[0],timezone:"Asia/Baghdad"});
+ const days=parsed.data.durationDays;
+ const client=await pool.connect();
+ try{
+  await client.query("begin");
+  const scheduled=[];
+  for(let day=0;day<days;day++){
+   const s=new Date(start.getTime()+day*86400000),e=new Date(end.getTime()+day*86400000);
+   const overlap=await client.query("select 1 from biker_shifts where biker_user_id=$1 and status not in ('ended','cancelled') and tstzrange(scheduled_start,scheduled_end,'[)') && tstzrange($2::timestamptz,$3::timestamptz,'[)')",[parsed.data.bikerUserId,s.toISOString(),e.toISOString()]);
+   if(overlap.rowCount)throw Object.assign(new Error("shift_overlap"),{code:"shift_overlap",day});
+   const q=await client.query("insert into biker_shifts(restaurant_id,biker_user_id,scheduled_start,scheduled_end,created_by) values($1,$2,$3,$4,$5) returning *",[restaurantId,parsed.data.bikerUserId,s.toISOString(),e.toISOString(),req.user.sub]);
+   scheduled.push(q.rows[0]);
+  }
+  await client.query("commit");
+  const name=await pool.query("select full_name from users where id=$1",[parsed.data.bikerUserId]);
+  await notifyUser(parsed.data.bikerUserId,"تم إعداد جدول دوامك",`تم تحديد دوامك اليومي لمدة ${days} يوم. نتمنى لك يوماً موفقاً وإنجازاً رائعاً!`,{type:"shift_series_scheduled",count:days});
+  for(const shift of scheduled)io.to("user:"+parsed.data.bikerUserId).emit("shift:scheduled",shift);
+  res.status(201).json({shifts:scheduled,count:scheduled.length,timezone:"Asia/Baghdad"});
+ }catch(error:any){await client.query("rollback");if(error.code==="shift_overlap")return res.status(409).json({error:"shift_overlap",day:error.day});throw error;}finally{client.release();}
 });
 app.get("/v1/restaurant/shifts",auth,roles("restaurant"),async(req:any,res)=>{
  const restaurantId=await restaurantForOwner(req.user.sub); if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
@@ -547,7 +559,7 @@ setInterval(async()=>{
   for(const shift of expired.rows){await pool.query("delete from live_biker_locations where biker_user_id=$1",[shift.biker_user_id]);await pool.query("update shift_end_requests set status='rejected',manager_note='انتهى وقت الشفت المجدول تلقائياً',decided_at=now() where shift_id=$1 and status='pending'",[shift.id]);io.to(`user:${shift.biker_user_id}`).emit('shift:expired',{shiftId:shift.id});}
   const due=await pool.query("update biker_shifts set status='awaiting_start' where status='scheduled' and scheduled_start<=now() and scheduled_end>now() returning id,biker_user_id");
   for(const shift of due.rows){
-   await notifyUser(shift.biker_user_id,"بدأ وقت شفتك","حان موعد شفتك في Track Biker. افتح التطبيق واضغط بدء الشفت لتفعيل GPS.",{type:"shift_started_time",shiftId:shift.id});
+   await notifyUser(shift.biker_user_id,"صباح النشاط! حان وقت انطلاقتك 🌟","نتمنى لك شفتاً موفقاً وآمناً. ابدأ يومك بابتسامة، وقدّم أفضل ما لديك. بالتوفيق يا بطل!",{type:"shift_started_time",shiftId:shift.id});
    io.to(`user:${shift.biker_user_id}`).emit("shift:due",{shiftId:shift.id});
   }
  }catch(error){console.error("Shift start notifier failed",error);}
