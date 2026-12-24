@@ -7,8 +7,11 @@ import 'modern_widgets.dart';
 
 class LiveDriver {
   final Driver info;
+  final String id;
+  final String? avatarUrl;
+  final double heading;
   final double? lat, lng;
-  const LiveDriver({required this.info, required this.lat, required this.lng});
+  const LiveDriver({required this.info, required this.id, required this.lat, required this.lng, this.avatarUrl, this.heading = 0});
 
   bool get isStopped => info.status == DriverStatus.online && info.speed < 3;
   bool get needsAttention => info.status == DriverStatus.gpsOff || info.status == DriverStatus.offline;
