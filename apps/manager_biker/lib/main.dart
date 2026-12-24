@@ -793,6 +793,29 @@ class _BikerPageState extends State<BikerPage>{
   Future<void> loadProfile()async{try{final d=await api.request('GET','/v1/biker/profile');if(mounted)setState(()=>profile=Map<String,dynamic>.from(d['profile']));}catch(_){}}
   Future<void> editProfile()async{final photo=TextEditingController(text:profile?['photo_url']??'');final plate=TextEditingController(text:profile?['plate_number']??'');final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('الملف الشخصي'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:photo,decoration:const InputDecoration(labelText:'رابط الصورة الشخصية (HTTPS)')),TextField(controller:plate,decoration:const InputDecoration(labelText:'رقم لوحة المركبة'))]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('حفظ'))]));if(ok==true){try{final d=await api.request('POST','/v1/biker/profile',body:{'photoUrl':photo.text.trim().isEmpty?null:photo.text.trim(),'plateNumber':plate.text.trim().isEmpty?null:plate.text.trim()});if(mounted)setState(()=>profile=Map<String,dynamic>.from(d['profile']));}catch(e){if(mounted)setState(()=>message=e.toString());}}}
   Future<void> start()async{if(shift==null)return;try{await api.request('POST','/v1/biker/shifts/${shift!['id']}/start');await loadShift();}catch(e){if(mounted)setState(()=>message=e.toString());}}
+  Future<void> queueOfflineLocation(Position p)async{
+    try{
+      final raw=await secureStore.read(key:'track_pending_locations');
+      final pending=raw==null||raw.isEmpty?<Map<String,dynamic>>[]:List<Map<String,dynamic>>.from((jsonDecode(raw) as List).map((v)=>Map<String,dynamic>.from(v)));
+      pending.add({'latitude':p.latitude,'longitude':p.longitude,'speedKmh':(p.speed*3.6).clamp(0,300),'heading':p.heading,'accuracyM':p.accuracy,'queuedAt':DateTime.now().toIso8601String()});
+      if(pending.length>500)pending.removeRange(0,pending.length-500);
+      await secureStore.write(key:'track_pending_locations',value:jsonEncode(pending));
+    }catch(_){}
+  }
+  Future<void> flushOfflineLocations()async{
+    try{
+      final raw=await secureStore.read(key:'track_pending_locations');
+      if(raw==null||raw.isEmpty)return;
+      final pending=List<Map<String,dynamic>>.from((jsonDecode(raw) as List).map((v)=>Map<String,dynamic>.from(v)));
+      var sent=0;
+      for(final point in pending){
+        final body=Map<String,dynamic>.from(point)..remove('queuedAt');
+        try{await api.request('POST','/v1/biker/location',body:body);sent++;}catch(_){break;}
+      }
+      final remaining=pending.skip(sent).toList();
+      await secureStore.write(key:'track_pending_locations',value:jsonEncode(remaining));
+    }catch(_){}
+  }
   Future<void> beginGps()async{
     if(!await Geolocator.isLocationServiceEnabled()){
       if(mounted)setState(()=>message='فعّل خدمة الموقع GPS أولاً.');
@@ -828,6 +851,7 @@ class _BikerPageState extends State<BikerPage>{
       : const LocationSettings(accuracy:LocationAccuracy.high,distanceFilter:0);
     gps=Geolocator.getPositionStream(locationSettings:settings).listen((p)async{
       try{
+        await flushOfflineLocations();
         final gpsReply=await api.request('POST','/v1/biker/location',body:{
           'latitude':p.latitude,'longitude':p.longitude,
           'speedKmh':(p.speed*3.6).clamp(0,300),
@@ -836,7 +860,8 @@ class _BikerPageState extends State<BikerPage>{
         final live=Map<String,dynamic>.from(gpsReply['location']??{});
         if(mounted)setState(()=>{lastGpsSuccess=DateTime.now(),gpsConnected=true,currentPosition=p,trafficState=(live['traffic_state']??'unknown').toString(),message='تم إرسال الموقع إلى الخادم بنجاح.'});
       }catch(e){
-        if(mounted)setState(()=>{gpsConnected=false,message='GPS يعمل لكن تعذر إرسال الموقع إلى الخادم: $e'});
+        await queueOfflineLocation(p);
+        if(mounted)setState(()=>{gpsConnected=false,message='تم حفظ الموقع مؤقتاً؛ سيُرسل عند عودة الاتصال.'});
       }
     },onError:(e){if(mounted)setState(()=>message='تعذر قراءة GPS: $e');});
     if(mounted)setState(()=>message='التتبع المباشر يعمل.');
