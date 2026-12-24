@@ -609,6 +609,60 @@ class _ManagerPageState extends State<ManagerPage>{
     if(ok==true){try{await api.request('POST','/v1/restaurant/shifts',body:{'bikerUserId':bikerId,'startsAt':tz.TZDateTime(baghdad,start.year,start.month,start.day,start.hour,start.minute).toUtc().toIso8601String(),'endsAt':tz.TZDateTime(baghdad,end.year,end.month,end.day,end.hour,end.minute).toUtc().toIso8601String()});await load();}catch(e){setState(()=>error=e.toString());}}
   }
   Future<void> decide(String id,bool approve)async{try{await api.request('POST','/v1/restaurant/shift-end-requests/$id/decision',body:{'decision':approve?'approve':'reject'});await load();}catch(e){setState(()=>error=e.toString());}}
+  Future<void> showRouteHistory(String id,String name)async{
+    DateTime to=DateTime.now(),from=to.subtract(const Duration(hours:1));
+    List<Map<String,dynamic>> points=[];double distance=0;int stops=0;bool busy=false;String? problem;String rangeLabel='آخر ساعة';
+    Future<void> fetch(StateSetter refresh)async{
+      refresh(()=>{busy=true,problem=null});
+      try{
+        final uri='/v1/restaurant/bikers/$id/route-history?from=${Uri.encodeQueryComponent(from.toUtc().toIso8601String())}&to=${Uri.encodeQueryComponent(to.toUtc().toIso8601String())}';
+        final d=await api.request('GET',uri);
+        refresh(()=>{points=List<Map<String,dynamic>>.from(d['points']??[]),distance=(d['distanceKm'] as num?)?.toDouble()??0,stops=(d['stops'] as num?)?.toInt()??0,busy=false});
+      }catch(e){refresh(()=>{problem=e.toString(),busy=false});}
+    }
+    await showDialog<void>(context:context,builder:(dialogContext)=>StatefulBuilder(builder:(ctx,refresh){
+      final valid=points.where((p)=>p['latitude']!=null&&p['longitude']!=null).toList();
+      final coords=valid.map((p)=>LatLng(double.parse(p['latitude'].toString()),double.parse(p['longitude'].toString()))).toList();
+      final center=coords.isEmpty?const LatLng(33.3152,44.3661):coords[coords.length~/2];
+      final tiles=mapboxAccessToken.isNotEmpty?'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}?access_token=$mapboxAccessToken':'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+      Widget chip(String label,Duration duration){final active=rangeLabel==label;return Padding(padding:const EdgeInsets.only(left:5),child:ChoiceChip(label:Text(label),selected:active,onSelected:(_){to=DateTime.now();from=to.subtract(duration);rangeLabel=label;fetch(refresh);}));}
+      return AlertDialog(
+        title:Text('سجل تحركات $name',style:const TextStyle(fontWeight:FontWeight.w900)),
+        content:SizedBox(width:520,height:570,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+            chip('آخر ساعة',const Duration(hours:1)),chip('آخر ساعتين',const Duration(hours:2)),
+            chip('أمس',const Duration(hours:24)),chip('آخر أسبوع',const Duration(days:7)),
+            ActionChip(avatar:const Icon(Icons.calendar_month,size:18),label:const Text('تاريخ محدد'),onPressed:()async{
+              final selected=await showDatePicker(context:ctx,initialDate:DateTime.now().subtract(const Duration(days:1)),firstDate:DateTime(2020),lastDate:DateTime.now());
+              if(selected!=null){from=DateTime(selected.year,selected.month,selected.day);to=from.add(const Duration(days:1));rangeLabel='تاريخ محدد';await fetch(refresh);}
+            }),
+          ])),
+          const SizedBox(height:8),
+          Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(16),child:busy?const Center(child:CircularProgressIndicator()):problem!=null?Center(child:Text(problem!,textAlign:TextAlign.center)):coords.isEmpty?const Center(child:Text('لا توجد بيانات حركة محفوظة لهذه الفترة.')):FlutterMap(
+            options:MapOptions(initialCenter:center,initialZoom:13),
+            children:[
+              TileLayer(urlTemplate:tiles,userAgentPackageName:'com.track.biker'),
+              if(coords.length>1)PolylineLayer(polylines:[Polyline(points:coords,color:const Color(0xff1769c2),strokeWidth:5)]),
+              MarkerLayer(markers:[
+                if(coords.isNotEmpty)Marker(point:coords.first,width:38,height:38,child:const Icon(Icons.play_circle_fill,color:Colors.green,size:34)),
+                if(coords.length>1)Marker(point:coords.last,width:38,height:38,child:const Icon(Icons.flag_circle,color:Colors.red,size:34)),
+              ]),
+            ],
+          ))),
+          const SizedBox(height:10),
+          Row(children:[
+            Expanded(child:_historyMetric('المسافة', '${distance.toStringAsFixed(2)} كم',Icons.route)),
+            const SizedBox(width:6),Expanded(child:_historyMetric('التوقفات', '$stops',Icons.pause_circle_outline)),
+            const SizedBox(width:6),Expanded(child:_historyMetric('النقاط', '${points.length}',Icons.location_on_outlined)),
+          ]),
+          const SizedBox(height:6),
+          Text('الفترة: ${from.toLocal().toString().substring(0,16)} إلى ${to.toLocal().toString().substring(0,16)}',style:const TextStyle(fontSize:11,color:Colors.black54)),
+        ])),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))],
+      );
+    }));
+  }
+  Widget _historyMetric(String label,String value,IconData icon)=>Container(padding:const EdgeInsets.all(9),decoration:BoxDecoration(color:const Color(0xffedf4fc),borderRadius:BorderRadius.circular(12)),child:Column(children:[Icon(icon,color:const Color(0xff1769c2)),Text(value,style:const TextStyle(fontWeight:FontWeight.w900)),Text(label,style:const TextStyle(fontSize:11))]));
   Future<void> showActivity(String id,String name)async{try{final d=await api.request('GET','/v1/restaurant/bikers/$id/activity');final rows=List<Map<String,dynamic>>.from(d['activity']);if(!mounted)return;showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text('سجل نشاط $name'),content:SizedBox(width:360,child:rows.isEmpty?const Text('لا يوجد نشاط مسجل بعد.'):ListView(shrinkWrap:true,children:rows.map((a)=>ListTile(dense:true,title:Text(a['event_type'].toString()),subtitle:Text(a['created_at'].toString()))).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))]));}catch(e){if(mounted)setState(()=>error=e.toString());}}
   @override void dispose(){timer?.cancel();socket?.dispose();super.dispose();}
   @override Widget build(BuildContext context){
@@ -773,7 +827,7 @@ class _ManagerPageState extends State<ManagerPage>{
             const SizedBox(height:18),
             const Text('السائقون',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
             ...bikers.map((b)=>Card(color:Colors.white,child:ListTile(
-              leading:avatar(b),title:Text(b['full_name']??'سائق'),
+              leading:avatar(b),title:Text(b['full_name']??'سائق'),onTap:()=>showRouteHistory(b['id'].toString(),(b['full_name']??'سائق').toString()),
               subtitle:Text(b['active']==true?'حساب نشط':'مراسلة السائق'),
               trailing:Wrap(spacing:2,children:[
                 IconButton(tooltip:'ملف الوثائق',onPressed:()=>showEmployeeDocuments(b),icon:const Icon(Icons.folder_shared_outlined,color:Color(0xff1769c2))),
