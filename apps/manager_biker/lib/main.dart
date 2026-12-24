@@ -80,6 +80,27 @@ MotionStatusView motionStatusFor({
 final localAuth = LocalAuthentication();
 final localNotifications = FlutterLocalNotificationsPlugin();
 const alertChannel = AndroidNotificationChannel('track_alerts','تنبيهات Track',description:'تنبيهات الشفت والسلامة والمحادثات',importance:Importance.max,playSound:true);
+const driverWarningChannel = AndroidNotificationChannel('track_driver_warnings_v1','تحذيرات المدير للسائق',description:'تنبيهات عاجلة بصوت للسائق عند إرسال تحذير من إدارة المطعم',importance:Importance.max,playSound:true,enableVibration:true);
+final ValueNotifier<Map<String,String>?> driverWarningBanner = ValueNotifier(null);
+Timer? _driverWarningHideTimer;
+Timer? _driverWarningSoundTimer;
+String? _lastDriverWarningId;
+void showDriverWarningBanner({required String title,required String body,String? id}) {
+ if (id != null && id == _lastDriverWarningId) return;
+ _lastDriverWarningId = id;
+ _driverWarningHideTimer?.cancel();
+ _driverWarningSoundTimer?.cancel();
+ driverWarningBanner.value = {'title':title,'body':body};
+ SystemSound.play(SystemSoundType.alert);
+ _driverWarningSoundTimer = Timer.periodic(const Duration(milliseconds:1100), (_) {
+  if (driverWarningBanner.value != null) SystemSound.play(SystemSoundType.alert);
+ });
+ _driverWarningHideTimer = Timer(const Duration(seconds:12), () {
+  driverWarningBanner.value = null;
+  _driverWarningSoundTimer?.cancel();
+  _driverWarningSoundTimer = null;
+ });
+}
 Future<void> main() async {
  WidgetsFlutterBinding.ensureInitialized();
  tzdata.initializeTimeZones();
@@ -88,10 +109,16 @@ Future<void> main() async {
  await Firebase.initializeApp();
  await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true);
  await localNotifications.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher')));
- await localNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(alertChannel);
+ final androidNotifications=localNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+ await androidNotifications?.createNotificationChannel(alertChannel);
+ await androidNotifications?.createNotificationChannel(driverWarningChannel);
  FirebaseMessaging.onMessage.listen((message){
-  final title=message.notification?.title??'تنبيه Track';
-  final body=message.notification?.body??'لديك تحديث جديد';
+  final title=message.notification?.title??'تحذير من إدارة المطعم';
+  final body=message.notification?.body??'لديك تحذير جديد';
+  if(message.data['type']=='biker_alert'){
+   showDriverWarningBanner(title:title,body:body,id:message.data['alertId']);
+   return;
+  }
   localNotifications.show(message.hashCode,title,body,NotificationDetails(android:AndroidNotificationDetails(alertChannel.id,alertChannel.name,channelDescription:alertChannel.description,importance:Importance.max,priority:Priority.high,playSound:true)));
  });
  runApp(const TrackApp());
@@ -128,6 +155,31 @@ class TrackApp extends StatelessWidget {
           appBarTheme:AppBarTheme(backgroundColor:appMode=='driver'?const Color(0xff062c1a):const Color(0xff101f35),foregroundColor:Colors.white),
           cardTheme:CardThemeData(color:const Color(0xff1b2732),elevation:1,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18))),
         ),
+        builder:(context,child)=>Stack(children:[
+          child??const SizedBox.shrink(),
+          Positioned(top:MediaQuery.of(context).padding.top+8,left:12,right:12,child:ValueListenableBuilder<Map<String,String>?>(valueListenable:driverWarningBanner,builder:(context,warning,_) {
+            if(warning==null)return const SizedBox.shrink();
+            return Material(color:Colors.transparent,child:InkWell(
+              borderRadius:BorderRadius.circular(22),
+              onTap:(){driverWarningBanner.value=null;_driverWarningHideTimer?.cancel();_driverWarningSoundTimer?.cancel();},
+              child:Container(
+                padding:const EdgeInsets.symmetric(horizontal:16,vertical:13),
+                decoration:BoxDecoration(color:const Color(0xff8f1018),borderRadius:BorderRadius.circular(22),border:Border.all(color:Colors.white,width:1.5),boxShadow:const [BoxShadow(color:Color(0x66000000),blurRadius:18,offset:Offset(0,7))]),
+                child:Row(children:[
+                  const Icon(Icons.warning_rounded,color:Colors.white,size:30),
+                  const SizedBox(width:12),
+                  Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+                    const Text('تحذير من مدير المطعم',style:TextStyle(color:Colors.white,fontWeight:FontWeight.w900,fontSize:14)),
+                    Text(warning['title']??'تنبيه',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w800,fontSize:15)),
+                    Text(warning['body']??'',maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:13)),
+                  ])),
+                  const SizedBox(width:8),
+                  const Icon(Icons.volume_up_rounded,color:Colors.white,size:24),
+                ]),
+              ),
+            ));
+          })),
+        ]),
         home:const LoginPage(),
       ),
     ),
@@ -797,7 +849,7 @@ class BikerPage extends StatefulWidget {const BikerPage({super.key});@override S
 class _BikerPageState extends State<BikerPage>{
   final MapController mapController=MapController();
   Map<String,dynamic>? shift;Map<String,dynamic>? profile;List<Map<String,dynamic>> alerts=[];String trafficState='unknown';StreamSubscription<Position>? gps;io.Socket? socket;String message='';bool busy=false;DateTime? lastGpsSuccess;bool gpsConnected=false;Position? currentPosition;
-  @override void initState(){super.initState();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:alert',(data){if(data is Map){final alert=Map<String,dynamic>.from(data);if(mounted)setState(()=>alerts=[alert,...alerts]);SystemSound.play(SystemSoundType.alert);if(mounted)showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(alert['title']??'تنبيه من الإدارة'),content:Text(alert['message']??''),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('حسناً'))]));}});socket!.on('shift:end_decision',(data){if(data is Map&&data['decision']=='approved'){gps?.cancel();}loadProfile();loadShift();});socket!.on('shift:due',(_)=>loadShift());socket!.on('shift:expired',(_){gps?.cancel();gps=null;loadShift();});loadShift();loadProfile();}
+  @override void initState(){super.initState();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:alert',(data){if(data is Map){final alert=Map<String,dynamic>.from(data);if(mounted){setState(()=>alerts=[alert,...alerts.where((a)=>a['id']!=alert['id'])]);showDriverWarningBanner(title:(alert['title']??'تحذير من مدير المطعم').toString(),body:(alert['message']??'').toString(),id:alert['id']?.toString());}}});socket!.on('shift:end_decision',(data){if(data is Map&&data['decision']=='approved'){gps?.cancel();}loadProfile();loadShift();});socket!.on('shift:due',(_)=>loadShift());socket!.on('shift:expired',(_){gps?.cancel();gps=null;loadShift();});loadShift();loadProfile();}
   Future<void> loadShift()async{try{final d=await api.request('GET','/v1/biker/shift');final a=await api.request('GET','/v1/biker/alerts');if(mounted)setState(()=>{shift=d['shift'],alerts=List<Map<String,dynamic>>.from(a['alerts'])});if(d['shift']!=null&&['active','end_requested'].contains(d['shift']['status'])&&gps==null){await beginGps();}}catch(e){if(mounted)setState(()=>message=e.toString());}}
   Future<void> loadProfile()async{try{final d=await api.request('GET','/v1/biker/profile');if(mounted)setState(()=>profile=Map<String,dynamic>.from(d['profile']));}catch(_){}}
   Future<void> editProfile()async{final photo=TextEditingController(text:profile?['photo_url']??'');final plate=TextEditingController(text:profile?['plate_number']??'');final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('الملف الشخصي'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:photo,decoration:const InputDecoration(labelText:'رابط الصورة الشخصية (HTTPS)')),TextField(controller:plate,decoration:const InputDecoration(labelText:'رقم لوحة المركبة'))]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('حفظ'))]));if(ok==true){try{final d=await api.request('POST','/v1/biker/profile',body:{'photoUrl':photo.text.trim().isEmpty?null:photo.text.trim(),'plateNumber':plate.text.trim().isEmpty?null:plate.text.trim()});if(mounted)setState(()=>profile=Map<String,dynamic>.from(d['profile']));}catch(e){if(mounted)setState(()=>message=e.toString());}}}
