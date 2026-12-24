@@ -719,7 +719,7 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
   }
 
   String _hex(Color color) =>
-      '#\${color.value.toRadixString(16).substring(2).toUpperCase()}';
+      '#${color.value.toRadixString(16).substring(2).toUpperCase()}';
 
   List<LatLng> get _knownPoints => [
         for (final driver in widget.drivers)
@@ -733,7 +733,7 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
     final ids = widget.drivers.map((driver) => driver.id).toList()..sort();
     return [
       ...ids,
-      'restaurant:\${widget.restaurantLatitude},\${widget.restaurantLongitude}',
+      'restaurant:${widget.restaurantLatitude},${widget.restaurantLongitude}',
     ].join('|');
   }
 
@@ -800,7 +800,7 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
     }
     final bytes = await _makeCircularAvatar(url);
     if (bytes == null || _map == null) return null;
-    final imageName = 'track-avatar-\${driver.id.hashCode}-\${url.hashCode}';
+    final imageName = 'track-avatar-${driver.id.hashCode}-${url.hashCode}';
     try {
       await _map!.addImage(imageName, bytes);
       _avatarUrls[driver.id] = url;
@@ -843,7 +843,7 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
     for (final driver in widget.drivers) {
       final avatarName = await _ensureAvatarImage(driver);
       final speed = driver.speedKmh.isFinite
-          ? '\${driver.speedKmh.toStringAsFixed(0)} كم/س'
+          ? '${driver.speedKmh.toStringAsFixed(0)} كم/س'
           : 'السرعة غير متاحة';
       final options = SymbolOptions(
         geometry: LatLng(driver.latitude, driver.longitude),
@@ -852,8 +852,8 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
         iconRotate: driver.heading,
         iconAnchor: 'center',
         textField: avatarName == null
-            ? '● \${driver.name}\\n\${driver.status} • $speed'
-            : '\${driver.name}\\n\${driver.status} • $speed',
+            ? '● ${driver.name}\n${driver.status} • $speed'
+            : '${driver.name}\n${driver.status} • $speed',
         textSize: 11,
         textColor: _hex(driver.color),
         textHaloColor: '#FFFFFF',
@@ -1067,7 +1067,7 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: BoxDecoration(color: Colors.white.withOpacity(.94), borderRadius: BorderRadius.circular(10)),
           child: Text(
-            'مباشر • \${widget.drivers.length} سائق على الخريطة',
+            'مباشر • ${widget.drivers.length} سائق على الخريطة',
             style: const TextStyle(color: Color(0xff173b2f), fontSize: 11, fontWeight: FontWeight.w800),
           ),
         ),
