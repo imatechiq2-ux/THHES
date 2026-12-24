@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
@@ -38,6 +39,168 @@ final ValueNotifier<ThemeMode> appThemeMode=ValueNotifier(ThemeMode.light);
 final ValueNotifier<Locale> appLocale=ValueNotifier(const Locale('ar'));
 bool get isEnglish=>appLocale.value.languageCode=='en';
 
+
+enum DriverStatus { online, gpsOff, offline, offShift }
+
+class Driver {
+  final String name, phone;
+  final DateTime? lastUpdate;
+  final bool gpsEnabled, onShift;
+  final double speed;
+
+  const Driver({
+    required this.name,
+    required this.phone,
+    required this.lastUpdate,
+    required this.gpsEnabled,
+    required this.onShift,
+    this.speed = 0,
+  });
+
+  factory Driver.fromServer({
+    required Map<String, dynamic> biker,
+    Map<String, dynamic>? location,
+    required bool onShift,
+    required bool gpsEnabled,
+  }) {
+    final rawTime = location?['recorded_at']?.toString();
+    return Driver(
+      name: (biker['full_name'] ?? biker['name'] ?? 'سائق').toString(),
+      phone: (biker['phone'] ?? biker['phone_number'] ?? biker['mobile'] ?? '').toString(),
+      lastUpdate: rawTime == null || rawTime.isEmpty ? null : DateTime.parse(rawTime),
+      gpsEnabled: gpsEnabled,
+      onShift: onShift,
+      speed: readSpeedKmh(location?['speed_kmh'] ?? location?['speedKmh']) ?? 0,
+    );
+  }
+
+  DriverStatus get status {
+    if (!onShift) return DriverStatus.offShift;
+    final last = lastUpdate;
+    if (last == null || DateTime.now().difference(last.toLocal()) > const Duration(minutes: 2)) {
+      return DriverStatus.offline;
+    }
+    return gpsEnabled ? DriverStatus.online : DriverStatus.gpsOff;
+  }
+}
+
+int connectedCount(List<Driver> drivers) =>
+    drivers.where((driver) => driver.status == DriverStatus.online).length;
+
+enum AlertType { connection, message }
+
+class AppAlert {
+  final String driverName, text;
+  final AlertType type;
+  final DateTime time;
+  final bool read;
+
+  const AppAlert({
+    required this.driverName,
+    required this.text,
+    required this.type,
+    required this.time,
+    this.read = false,
+  });
+
+  factory AppAlert.fromServer(Map<String, dynamic> data, {required bool connection}) {
+    final rawTime = (data['detected_at'] ?? data['created_at'] ?? data['updated_at'])?.toString();
+    return AppAlert(
+      driverName: (data['biker_name'] ?? data['full_name'] ?? data['driver_name'] ?? 'سائق').toString(),
+      text: (data['message'] ?? data['body'] ?? data['title'] ?? 'تنبيه').toString(),
+      type: connection ? AlertType.connection : AlertType.message,
+      time: rawTime == null || rawTime.isEmpty ? DateTime.now() : DateTime.parse(rawTime),
+      read: data['acknowledged_at'] != null || data['read_at'] != null,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+    'biker_name': driverName,
+    'message': text,
+    'title': text,
+    'state': type == AlertType.connection ? 'connection' : 'message',
+    'detected_at': time.toIso8601String(),
+    'read': read,
+  };
+}
+
+String _driverTimeAgo(DateTime time) {
+  final elapsed = DateTime.now().difference(time.toLocal());
+  if (elapsed.inMinutes < 1) return 'الآن';
+  if (elapsed.inMinutes < 60) return 'منذ ${elapsed.inMinutes} د';
+  if (elapsed.inHours < 24) return 'منذ ${elapsed.inHours} س';
+  return time.toLocal().toString().substring(0, 16);
+}
+
+class DriverCard extends StatelessWidget {
+  final Driver driver;
+  final ValueChanged<String> onSendAlert;
+  final Widget? actions;
+
+  const DriverCard({
+    super.key,
+    required this.driver,
+    required this.onSendAlert,
+    this.actions,
+  });
+
+  static const quickMessages = ['تأخرت', 'تحرك', 'ارجع للمطعم'];
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color, icon) = switch (driver.status) {
+      DriverStatus.online => ('متصل', Colors.green, Icons.wifi),
+      DriverStatus.gpsOff => ('GPS متوقف', Colors.red, Icons.gps_off),
+      DriverStatus.offline => ('لا يوجد اتصال', Colors.red, Icons.wifi_off),
+      DriverStatus.offShift => ('خارج الشفت', Colors.grey, Icons.bedtime),
+    };
+    final speed = driver.status == DriverStatus.online
+        ? '${driver.speed.round()} كم/س'
+        : 'السرعة غير معروفة';
+
+    return Card(
+      child: ListTile(
+        leading: Icon(icon, color: color),
+        title: Text(driver.name),
+        subtitle: Text('$label · $speed\n${driver.lastUpdate == null ? 'لا يوجد تحديث' : 'آخر تحديث ${_driverTimeAgo(driver.lastUpdate!)}'}'),
+        isThreeLine: true,
+        trailing: Wrap(
+          spacing: 0,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (driver.phone.isNotEmpty)
+              IconButton(
+                tooltip: 'اتصال',
+                icon: const Icon(Icons.call),
+                onPressed: () async {
+                  final uri = Uri(scheme: 'tel', path: driver.phone);
+                  if (!await launchUrl(uri)) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('تعذر فتح تطبيق الاتصال')),
+                      );
+                    }
+                  }
+                },
+              ),
+            PopupMenuButton<String>(
+              tooltip: 'إرسال تنبيه',
+              icon: const Icon(Icons.notifications_active),
+              onSelected: onSendAlert,
+              itemBuilder: (_) => [
+                for (final message in quickMessages)
+                  PopupMenuItem(value: message, child: Text(message)),
+              ],
+            ),
+            if (actions != null) actions!,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
 class MotionStatusView {
   final String code;
   final String label;
@@ -52,8 +215,14 @@ double? readSpeedKmh(dynamic value) {
 }
 
 bool isLocationStale(dynamic recordedAt) {
-  final parsed = DateTime.tryParse(recordedAt?.toString() ?? '');
-  return parsed == null || DateTime.now().difference(parsed.toLocal()).inSeconds > 75;
+  final raw = recordedAt?.toString() ?? '';
+  if (raw.isEmpty) return true;
+  try {
+    final parsed = DateTime.parse(raw);
+    return DateTime.now().difference(parsed.toLocal()).inSeconds > 75;
+  } on FormatException {
+    return true;
+  }
 }
 
 MotionStatusView motionStatusFor({
@@ -461,6 +630,47 @@ class _AdminPageState extends State<AdminPage>{
 Widget _adminStat(String title,String value,IconData icon)=>Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16),border:Border.all(color:const Color(0xffdce8f7))),child:Row(children:[Icon(icon,color:const Color(0xff1769c2)),const SizedBox(width:9),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(value,style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),Text(title,style:const TextStyle(fontSize:12,color:Colors.black54))]))]));
 class ManagerPage extends StatefulWidget {const ManagerPage({super.key});@override State<ManagerPage> createState()=>_ManagerPageState();}
 class _ManagerPageState extends State<ManagerPage>{
+  List<Driver> get driverModels => bikers.map((biker) {
+    final id = biker['id']?.toString();
+    Map<String, dynamic>? location;
+    for (final item in locations) {
+      if (item['biker_user_id']?.toString() == id) {
+        location = item;
+        break;
+      }
+    }
+    final onShift = shifts.any((shift) =>
+      shift['biker_user_id']?.toString() == id &&
+      ['active', 'end_requested'].contains(shift['status']));
+    final gpsOff = connectivityAlerts.any((alert) =>
+      alert['biker_user_id']?.toString() == id && alert['state'] == 'gps_off');
+    return Driver.fromServer(
+      biker: biker,
+      location: location,
+      onShift: onShift,
+      gpsEnabled: location != null && !gpsOff,
+    );
+  }).toList();
+
+  Future<void> sendQuickAlert(Map<String, dynamic> biker, String message) async {
+    try {
+      await api.request('POST', '/v1/restaurant/bikers/${biker['id']}/alerts', body: {
+        'type': 'general',
+        'title': 'تنبيه من إدارة المطعم',
+        'message': message,
+        'severity': 'warning',
+      });
+      await load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تم إرسال التنبيه إلى ${biker['full_name'] ?? 'السائق'}')),
+        );
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    }
+  }
+
   final MapController mapController=MapController();
   List<Map<String,dynamic>> locations=[];List<Map<String,dynamic>> requests=[];List<Map<String,dynamic>> bikers=[];List<Map<String,dynamic>> shifts=[];List<Map<String,dynamic>> alerts=[];List<Map<String,dynamic>> connectivityAlerts=[];List<Map<String,dynamic>> reports=[];Timer? timer;io.Socket? socket;String? error;
   @override void initState(){super.initState();load();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:location',(data){if(data is Map){final incoming=Map<String,dynamic>.from(data);Map<String,dynamic>? biker;for(final item in bikers){if(item['id']==incoming['biker_user_id']){biker=item;break;}}final name=(incoming['biker_name']??incoming['full_name']??biker?['full_name']??'سائق').toString();incoming['biker_name']=name.isEmpty?'سائق':name;incoming['photo_url']??=biker?['photo_url'];if(mounted)setState(()=>locations=[...locations.where((x)=>x['biker_user_id']!=incoming['biker_user_id']),incoming]);}else{load();}});socket!.on('shift:end_request',(_)=>load());timer=Timer.periodic(const Duration(seconds:15),(_)=>load());}
@@ -729,21 +939,16 @@ class _ManagerPageState extends State<ManagerPage>{
         backgroundColor:const Color(0xff082b55),foregroundColor:Colors.white,
         title:const Text('Track Manager • المطعم',style:TextStyle(fontWeight:FontWeight.bold)),
         actions:[
-          IconButton(onPressed:()=>showNotificationsDialog(context,[...connectivityAlerts,...alerts],title:'إشعارات المطعم'),tooltip:'الإشعارات',icon:Stack(clipBehavior:Clip.none,children:[const Icon(Icons.notifications_none_rounded),if(connectivityAlerts.isNotEmpty||alerts.isNotEmpty)Positioned(right:-4,top:-4,child:Container(width:9,height:9,decoration:const BoxDecoration(color:Color(0xfff47721),shape:BoxShape.circle)))])),
+          IconButton(onPressed:()=>showNotificationsDialog(context,[...connectivityAlerts.map((a)=>AppAlert.fromServer(a,connection:true)),...alerts.map((a)=>AppAlert.fromServer(a,connection:false))].map((a)=>a.toMap()).toList(),title:'إشعارات المطعم'),tooltip:'الإشعارات',icon:Stack(clipBehavior:Clip.none,children:[const Icon(Icons.notifications_none_rounded),if(connectivityAlerts.isNotEmpty||alerts.isNotEmpty)Positioned(right:-4,top:-4,child:Container(width:9,height:9,decoration:const BoxDecoration(color:Color(0xfff47721),shape:BoxShape.circle)))])),
           IconButton(onPressed:load,tooltip:'تحديث البيانات',icon:const Icon(Icons.refresh)),
           PopupMenuButton<String>(
+            tooltip: 'إجراءات الإدارة',
             onSelected:(v){
-              if(v=='chat')Navigator.push(context,MaterialPageRoute(builder:(_)=>const ChatInboxPage()));
-              if(v=='password')showChangePasswordDialog(context);
-              if(v=='settings')showAppSettings(context);
               if(v=='weather')checkWeather();
               if(v=='biker')addBiker();
               if(v=='shift')addShift();
             },
             itemBuilder:(_)=>const [
-              PopupMenuItem(value:'chat',child:Text('المحادثات')),
-              PopupMenuItem(value:'password',child:Text('تغيير كلمة المرور')),
-              PopupMenuItem(value:'settings',child:Text('الإعدادات')),
               PopupMenuItem(value:'weather',child:Text('الطقس')),
               PopupMenuItem(value:'biker',child:Text('إضافة سائق')),
               PopupMenuItem(value:'shift',child:Text('جدولة شفت')),
@@ -777,6 +982,8 @@ class _ManagerPageState extends State<ManagerPage>{
             const SizedBox(height:14),
             Row(children:[
               Expanded(child:_managerStat('سائقون على الخريطة','${points.length}',Icons.delivery_dining_rounded)),
+              const SizedBox(width:8),
+              Expanded(child:_managerStat('متصلون الآن','${connectedCount(driverModels)}',Icons.wifi_rounded)),
               const SizedBox(width:8),
               Expanded(child:_managerStat('طلبات إنهاء الشفت','${requests.length}',Icons.assignment_turned_in_rounded)),
               const SizedBox(width:8),
@@ -865,14 +1072,23 @@ class _ManagerPageState extends State<ManagerPage>{
             )),
             const SizedBox(height:18),
             const Text('السائقون',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
-            ...bikers.map((b)=>Card(color:Colors.white,child:ListTile(
-              leading:avatar(b),title:Text(b['full_name']??'سائق'),onTap:()=>showRouteHistory(b['id'].toString(),(b['full_name']??'سائق').toString()),
-              subtitle:Text(b['active']==true?'حساب نشط':'مراسلة السائق'),
-              trailing:Wrap(spacing:2,children:[
-                IconButton(tooltip:'ملف الوثائق',onPressed:()=>showEmployeeDocuments(b),icon:const Icon(Icons.folder_shared_outlined,color:Color(0xff1769c2))),
-                IconButton(tooltip:'محادثة',onPressed:()=>startChat(b),icon:const Icon(Icons.chat,color:Color(0xff1769c2))),
-              ]),
-            ))),
+            ...bikers.map((b){
+              final model = driverModels.firstWhere(
+                (driver) => driver.name == (b['full_name'] ?? b['name'] ?? 'سائق').toString(),
+                orElse: () => Driver.fromServer(biker:b, location:null, onShift:false, gpsEnabled:false),
+              );
+              return InkWell(
+                onTap:()=>showRouteHistory(b['id'].toString(),(b['full_name']??'سائق').toString()),
+                child:DriverCard(
+                  driver:model,
+                  onSendAlert:(message)=>sendQuickAlert(b,message),
+                  actions:Wrap(spacing:0,children:[
+                    IconButton(tooltip:'ملف الوثائق',onPressed:()=>showEmployeeDocuments(b),icon:const Icon(Icons.folder_shared_outlined,color:Color(0xff1769c2))),
+                    IconButton(tooltip:'محادثة',onPressed:()=>startChat(b),icon:const Icon(Icons.chat,color:Color(0xff1769c2))),
+                  ]),
+                ),
+              );
+            }),
             const SizedBox(height:18),
             const Text('سجل التنبيهات',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
             const Padding(padding:EdgeInsets.only(top:12,bottom:5),child:Text('تنبيهات الاتصال وGPS',style:TextStyle(fontWeight:FontWeight.w900,fontSize:16))),
@@ -1040,7 +1256,7 @@ class _BikerPageState extends State<BikerPage>{
         leading:Builder(builder:(ctx)=>IconButton(icon:const Icon(Icons.menu),onPressed:()=>Scaffold.of(ctx).openDrawer())),
         title:const Text('Track Biker'),
         actions:[
-          IconButton(onPressed:()=>showNotificationsDialog(context,alerts,title:'إشعاراتي'),tooltip:'الإشعارات',icon:Stack(clipBehavior:Clip.none,children:[const Icon(Icons.notifications_none_rounded),if(alerts.isNotEmpty)Positioned(right:-4,top:-4,child:Container(width:9,height:9,decoration:const BoxDecoration(color:Color(0xfff47721),shape:BoxShape.circle)))])),
+          IconButton(onPressed:()=>showNotificationsDialog(context,alerts.map((a)=>AppAlert.fromServer(a,connection:false)).map((a)=>a.toMap()).toList(),title:'إشعاراتي'),tooltip:'الإشعارات',icon:Stack(clipBehavior:Clip.none,children:[const Icon(Icons.notifications_none_rounded),if(alerts.isNotEmpty)Positioned(right:-4,top:-4,child:Container(width:9,height:9,decoration:const BoxDecoration(color:Color(0xfff47721),shape:BoxShape.circle)))])),
           IconButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ChatInboxPage())),tooltip:'المحادثات',icon:const Icon(Icons.chat_bubble_outline)),
           IconButton(onPressed:editProfile,tooltip:'الملف الشخصي',icon:const Icon(Icons.account_circle_outlined)),
           IconButton(onPressed:()=>showAppSettings(context),tooltip:'الإعدادات',icon:const Icon(Icons.settings)),
