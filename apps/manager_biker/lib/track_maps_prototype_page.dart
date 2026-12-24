@@ -644,3 +644,288 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
     );
   }
 }
+
+
+/// Shared Track Maps renderer for the manager's live fleet view.
+/// It reuses the exact MapLibre style used by the navigation prototype, but
+/// consumes server/socket locations rather than starting a device GPS stream.
+class TrackMapLiveDriver {
+  final String id;
+  final String name;
+  final double latitude;
+  final double longitude;
+  final String status;
+  final double speedKmh;
+  final Color color;
+
+  const TrackMapLiveDriver({
+    required this.id,
+    required this.name,
+    required this.latitude,
+    required this.longitude,
+    required this.status,
+    required this.speedKmh,
+    required this.color,
+  });
+}
+
+class TrackMapsLiveMap extends StatefulWidget {
+  final List<TrackMapLiveDriver> drivers;
+  final double? restaurantLatitude;
+  final double? restaurantLongitude;
+
+  const TrackMapsLiveMap({
+    super.key,
+    required this.drivers,
+    this.restaurantLatitude,
+    this.restaurantLongitude,
+  });
+
+  @override
+  State<TrackMapsLiveMap> createState() => _TrackMapsLiveMapState();
+}
+
+class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
+  static const LatLng _baghdad = LatLng(33.3152, 44.3661);
+  static const String _style =
+      'https://tiles.openfreemap.org/styles/liberty';
+
+  MapLibreMapController? _map;
+  final Map<String, Symbol> _driverSymbols = {};
+  Symbol? _restaurantSymbol;
+  bool _styleLoaded = false;
+  bool _hasFitted = false;
+  String _fitSignature = '';
+
+  @override
+  void didUpdateWidget(covariant TrackMapsLiveMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_styleLoaded) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _syncLiveMarkers();
+      });
+    }
+  }
+
+  String _hex(Color color) =>
+      '#${color.value.toRadixString(16).substring(2).toUpperCase()}';
+
+  List<LatLng> get _knownPoints => [
+        for (final driver in widget.drivers)
+          LatLng(driver.latitude, driver.longitude),
+        if (widget.restaurantLatitude != null &&
+            widget.restaurantLongitude != null)
+          LatLng(widget.restaurantLatitude!, widget.restaurantLongitude!),
+      ];
+
+  String get _currentFitSignature {
+    final ids = widget.drivers.map((driver) => driver.id).toList()..sort();
+    return [
+      ...ids,
+      'restaurant:${widget.restaurantLatitude},${widget.restaurantLongitude}',
+    ].join('|');
+  }
+
+  Future<void> _syncLiveMarkers() async {
+    final map = _map;
+    if (map == null || !_styleLoaded || !mounted) return;
+
+    final activeIds = widget.drivers.map((driver) => driver.id).toSet();
+    final removedIds = _driverSymbols.keys
+        .where((id) => !activeIds.contains(id))
+        .toList();
+    for (final id in removedIds) {
+      final symbol = _driverSymbols.remove(id);
+      if (symbol != null) {
+        try {
+          await map.removeSymbol(symbol);
+        } catch (_) {}
+      }
+    }
+
+    for (final driver in widget.drivers) {
+      final color = _hex(driver.color);
+      final speed = driver.speedKmh.isFinite
+          ? '${driver.speedKmh.toStringAsFixed(0)} كم/س'
+          : 'السرعة غير متاحة';
+      final options = SymbolOptions(
+        geometry: LatLng(driver.latitude, driver.longitude),
+        textField: '● ${driver.name}\n${driver.status} • $speed',
+        textSize: 12,
+        textColor: color,
+        textHaloColor: '#FFFFFF',
+        textHaloWidth: 2,
+        textAnchor: 'bottom',
+      );
+      final existing = _driverSymbols[driver.id];
+      try {
+        if (existing == null) {
+          _driverSymbols[driver.id] = await map.addSymbol(options);
+        } else {
+          await map.updateSymbol(existing, options);
+        }
+      } catch (_) {
+        _driverSymbols.remove(driver.id);
+        try {
+          _driverSymbols[driver.id] = await map.addSymbol(options);
+        } catch (_) {}
+      }
+    }
+
+    if (widget.restaurantLatitude != null &&
+        widget.restaurantLongitude != null) {
+      final options = SymbolOptions(
+        geometry: LatLng(
+          widget.restaurantLatitude!,
+          widget.restaurantLongitude!,
+        ),
+        textField: '★ المطعم',
+        textSize: 15,
+        textColor: '#1769C2',
+        textHaloColor: '#FFFFFF',
+        textHaloWidth: 2.5,
+        textAnchor: 'bottom',
+      );
+      try {
+        if (_restaurantSymbol == null) {
+          _restaurantSymbol = await map.addSymbol(options);
+        } else {
+          await map.updateSymbol(_restaurantSymbol!, options);
+        }
+      } catch (_) {
+        _restaurantSymbol = null;
+        try {
+          _restaurantSymbol = await map.addSymbol(options);
+        } catch (_) {}
+      }
+    } else if (_restaurantSymbol != null) {
+      try {
+        await map.removeSymbol(_restaurantSymbol!);
+      } catch (_) {}
+      _restaurantSymbol = null;
+    }
+
+    final signature = _currentFitSignature;
+    if (!_hasFitted || signature != _fitSignature) {
+      _fitSignature = signature;
+      _hasFitted = true;
+      _fitKnownLocations();
+    }
+  }
+
+  Future<void> _fitKnownLocations() async {
+    final map = _map;
+    final points = _knownPoints;
+    if (map == null || points.isEmpty) return;
+    if (points.length == 1) {
+      await map.animateCamera(
+        CameraUpdate.newLatLngZoom(points.first, 16),
+        duration: const Duration(milliseconds: 650),
+      );
+      return;
+    }
+    var south = points.first.latitude;
+    var north = south;
+    var west = points.first.longitude;
+    var east = west;
+    for (final point in points.skip(1)) {
+      south = math.min(south, point.latitude);
+      north = math.max(north, point.latitude);
+      west = math.min(west, point.longitude);
+      east = math.max(east, point.longitude);
+    }
+    await map.animateCamera(
+      CameraUpdate.newLatLngBounds(
+        LatLngBounds(
+          southwest: LatLng(south, west),
+          northeast: LatLng(north, east),
+        ),
+        left: 56,
+        top: 56,
+        right: 56,
+        bottom: 56,
+      ),
+      duration: const Duration(milliseconds: 650),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = widget.restaurantLatitude != null &&
+            widget.restaurantLongitude != null
+        ? LatLng(widget.restaurantLatitude!, widget.restaurantLongitude!)
+        : _baghdad;
+    return Stack(
+      children: [
+        MapLibreMap(
+          initialCameraPosition: CameraPosition(
+            target: _knownPoints.isNotEmpty ? _knownPoints.first : fallback,
+            zoom: 14,
+          ),
+          styleString: _style,
+          onMapCreated: (controller) {
+            _map = controller;
+          },
+          onStyleLoadedCallback: () {
+            if (!mounted) return;
+            setState(() => _styleLoaded = true);
+            _syncLiveMarkers();
+          },
+          compassEnabled: true,
+          rotateGesturesEnabled: true,
+          tiltGesturesEnabled: true,
+          zoomGesturesEnabled: true,
+          scrollGesturesEnabled: true,
+        ),
+        Positioned(
+          right: 12,
+          bottom: 12,
+          child: FloatingActionButton.small(
+            heroTag: 'track-maps-live-fit',
+            tooltip: 'عرض المطعم والسائقين',
+            onPressed: _fitKnownLocations,
+            child: const Icon(Icons.center_focus_strong_rounded),
+          ),
+        ),
+        Positioned(
+          left: 12,
+          bottom: 12,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(.94),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              'مباشر • ${widget.drivers.length} سائق على الخريطة',
+              style: const TextStyle(
+                color: Color(0xff173b2f),
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ),
+        if (!_styleLoaded)
+          const Center(child: CircularProgressIndicator()),
+        if (_styleLoaded && widget.drivers.isEmpty &&
+            (widget.restaurantLatitude == null ||
+                widget.restaurantLongitude == null))
+          const Positioned(
+            top: 12,
+            left: 12,
+            right: 12,
+            child: Card(
+              child: Padding(
+                padding: EdgeInsets.all(10),
+                child: Text(
+                  'بانتظار وصول مواقع السائقين أو حفظ موقع المطعم.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}

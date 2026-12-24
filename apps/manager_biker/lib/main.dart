@@ -612,10 +612,8 @@ class _ManagerPageState extends State<ManagerPage>{
     }
   }
 
-  final MapController mapController=MapController();
   final GlobalKey<ManagerShellState> shellKey = GlobalKey<ManagerShellState>();
   double? restaurantLat, restaurantLng;
-  String _lastMapFitKey = '';
   List<Map<String,dynamic>> locations=[];List<Map<String,dynamic>> requests=[];List<Map<String,dynamic>> bikers=[];List<Map<String,dynamic>> shifts=[];List<Map<String,dynamic>> alerts=[];List<Map<String,dynamic>> connectivityAlerts=[];List<Map<String,dynamic>> reports=[];Timer? timer;io.Socket? socket;String? error;
   @override void initState(){super.initState();load();loadRestaurantLocation();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:location',(data){if(data is Map){final incoming=Map<String,dynamic>.from(data);Map<String,dynamic>? biker;for(final item in bikers){if(item['id']==incoming['biker_user_id']){biker=item;break;}}final name=(incoming['biker_name']??incoming['full_name']??biker?['full_name']??'سائق').toString();incoming['biker_name']=name.isEmpty?'سائق':name;incoming['photo_url']??=biker?['photo_url'];if(mounted)setState(()=>locations=[...locations.where((x)=>x['biker_user_id']!=incoming['biker_user_id']),incoming]);}else{load();}});socket!.on('shift:end_request',(_)=>load());timer=Timer.periodic(const Duration(seconds:15),(_)=>load());}
   Future<void> loadRestaurantLocation() async {
@@ -660,92 +658,25 @@ class _ManagerPageState extends State<ManagerPage>{
     }).toList();
   }
 
-  String get managerMapTiles => mapboxAccessToken.isNotEmpty
-      ? 'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}?access_token=$mapboxAccessToken'
-      : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-
   Widget _managerMap(List<LiveDriver> drivers) {
-    final coordinates = <LatLng>[
-      for (final driver in drivers)
-        if (driver.lat != null && driver.lng != null)
-          LatLng(driver.lat!, driver.lng!),
-      if (restaurantLat != null && restaurantLng != null)
-        LatLng(restaurantLat!, restaurantLng!),
-    ];
-    final fitKey = coordinates.map((p) => '${p.latitude.toStringAsFixed(5)},${p.longitude.toStringAsFixed(5)}').join('|');
-    if (fitKey.isNotEmpty && fitKey != _lastMapFitKey) {
-      _lastMapFitKey = fitKey;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || coordinates.isEmpty) return;
-        if (coordinates.length == 1) {
-          mapController.move(coordinates.first, 16);
-        } else {
-          mapController.fitCamera(CameraFit.coordinates(
-            coordinates: coordinates,
-            padding: const EdgeInsets.all(48),
-            maxZoom: 16,
-          ));
-        }
-      });
-    }
-    final fallback = restaurantLat != null && restaurantLng != null
-        ? LatLng(restaurantLat!, restaurantLng!)
-        : const LatLng(33.3152, 44.3661);
-    return FlutterMap(
-      mapController: mapController,
-      options: MapOptions(
-        initialCenter: coordinates.isNotEmpty ? coordinates.first : fallback,
-        initialZoom: 15,
-        interactionOptions: const InteractionOptions(flags: InteractiveFlag.all),
-      ),
-      children: [
-        TileLayer(urlTemplate: managerMapTiles, userAgentPackageName: 'com.track_biker.manager', maxZoom: 19),
-        MarkerLayer(markers: [
-          for (final driver in drivers)
-            if (driver.lat != null && driver.lng != null)
-              Marker(
-              point: LatLng(driver.lat!, driver.lng!),
-              width: 130,
-              height: 82,
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Container(
-                  padding: const EdgeInsets.all(5),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: driver.color, width: 3),
-                    boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 5)],
-                  ),
-                  child: Icon(Icons.delivery_dining_rounded, color: driver.color, size: 24),
-                ),
-                const SizedBox(height: 3),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
-                  child: Text(driver.info.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
-                ),
-              ]),
+    return TrackMapsLiveMap(
+      drivers: [
+        for (final driver in drivers)
+          if (driver.lat != null && driver.lng != null)
+            TrackMapLiveDriver(
+              id: driver.info.phone.isNotEmpty
+                  ? driver.info.phone
+                  : driver.info.name,
+              name: driver.info.name,
+              latitude: driver.lat!,
+              longitude: driver.lng!,
+              status: driver.label,
+              speedKmh: driver.info.speed,
+              color: driver.color,
             ),
-          if (restaurantLat != null && restaurantLng != null)
-            Marker(
-              point: LatLng(restaurantLat!, restaurantLng!),
-              width: 120,
-              height: 76,
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.store_mall_directory_rounded, color: Color(0xff1769c2), size: 34),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
-                  child: const Text('المطعم', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900)),
-                ),
-              ]),
-            ),
-        ]),
-        RichAttributionWidget(attributions: [
-          TextSourceAttribution(mapboxAccessToken.isNotEmpty ? '© Mapbox © OpenStreetMap' : '© OpenStreetMap', onTap: () {}),
-        ]),
       ],
+      restaurantLatitude: restaurantLat,
+      restaurantLongitude: restaurantLng,
     );
   }
 
@@ -1063,7 +994,12 @@ class _ManagerPageState extends State<ManagerPage>{
           onShifts: () => shellKey.currentState?.goToPage(2),
           onOpenTrackMaps: () => Navigator.push(
             context,
-            MaterialPageRoute(builder: (_) => const TrackMapsPrototypePage()),
+            MaterialPageRoute(
+              builder: (_) => Scaffold(
+                appBar: AppBar(title: const Text('Track Maps • التتبع المباشر')),
+                body: _managerMap(drivers),
+              ),
+            ),
           ),
         ),
         AlertsPage(alerts: managerAlerts),
