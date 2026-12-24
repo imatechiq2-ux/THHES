@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -646,9 +648,8 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
 }
 
 
-/// Shared Track Maps renderer for the manager's live fleet view.
-/// It reuses the exact MapLibre style used by the navigation prototype, but
-/// consumes server/socket locations rather than starting a device GPS stream.
+/// Shared Track Maps renderer for manager and driver live tracking.
+/// Uses the same MapLibre style as navigation; no second map provider is introduced.
 class TrackMapLiveDriver {
   final String id;
   final String name;
@@ -656,7 +657,9 @@ class TrackMapLiveDriver {
   final double longitude;
   final String status;
   final double speedKmh;
+  final double heading;
   final Color color;
+  final String? avatarUrl;
 
   const TrackMapLiveDriver({
     required this.id,
@@ -666,6 +669,8 @@ class TrackMapLiveDriver {
     required this.status,
     required this.speedKmh,
     required this.color,
+    this.heading = 0,
+    this.avatarUrl,
   });
 }
 
@@ -673,12 +678,14 @@ class TrackMapsLiveMap extends StatefulWidget {
   final List<TrackMapLiveDriver> drivers;
   final double? restaurantLatitude;
   final double? restaurantLongitude;
+  final ValueChanged<TrackMapLiveDriver>? onDriverDetails;
 
   const TrackMapsLiveMap({
     super.key,
     required this.drivers,
     this.restaurantLatitude,
     this.restaurantLongitude,
+    this.onDriverDetails,
   });
 
   @override
@@ -687,15 +694,19 @@ class TrackMapsLiveMap extends StatefulWidget {
 
 class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
   static const LatLng _baghdad = LatLng(33.3152, 44.3661);
-  static const String _style =
-      'https://tiles.openfreemap.org/styles/liberty';
+  static const String _style = 'https://tiles.openfreemap.org/styles/liberty';
 
   MapLibreMapController? _map;
   final Map<String, Symbol> _driverSymbols = {};
+  final Map<String, String> _symbolDriverIds = {};
+  final Map<String, String> _avatarImageNames = {};
+  final Map<String, String> _avatarUrls = {};
   Symbol? _restaurantSymbol;
   bool _styleLoaded = false;
   bool _hasFitted = false;
   String _fitSignature = '';
+  String? _selectedDriverId;
+  String? _followingDriverId;
 
   @override
   void didUpdateWidget(covariant TrackMapsLiveMap oldWidget) {
@@ -708,7 +719,7 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
   }
 
   String _hex(Color color) =>
-      '#${color.value.toRadixString(16).substring(2).toUpperCase()}';
+      '#\${color.value.toRadixString(16).substring(2).toUpperCase()}';
 
   List<LatLng> get _knownPoints => [
         for (final driver in widget.drivers)
@@ -722,8 +733,91 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
     final ids = widget.drivers.map((driver) => driver.id).toList()..sort();
     return [
       ...ids,
-      'restaurant:${widget.restaurantLatitude},${widget.restaurantLongitude}',
+      'restaurant:\${widget.restaurantLatitude},\${widget.restaurantLongitude}',
     ].join('|');
+  }
+
+  Future<Uint8List?> _makeCircularAvatar(String url) async {
+    try {
+      final response = await http.get(Uri.parse(url)).timeout(
+        const Duration(seconds: 8),
+      );
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) return null;
+      final codec = await ui.instantiateImageCodec(
+        response.bodyBytes,
+        targetWidth: 112,
+        targetHeight: 112,
+      );
+      final frame = await codec.getNextFrame();
+      final source = frame.image;
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, 112, 112));
+      final circle = Path()..addOval(const Rect.fromLTWH(2, 2, 108, 108));
+      canvas.save();
+      canvas.clipPath(circle);
+      final side = math.min(source.width, source.height).toDouble();
+      final sourceRect = Rect.fromLTWH(
+        (source.width - side) / 2,
+        (source.height - side) / 2,
+        side,
+        side,
+      );
+      canvas.drawImageRect(
+        source,
+        sourceRect,
+        const Rect.fromLTWH(2, 2, 108, 108),
+        Paint()..isAntiAlias = true,
+      );
+      canvas.restore();
+      canvas.drawCircle(
+        const Offset(56, 56),
+        54,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4,
+      );
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(112, 112);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      final bytes = data?.buffer.asUint8List();
+      image.dispose();
+      picture.dispose();
+      source.dispose();
+      codec.dispose();
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String?> _ensureAvatarImage(TrackMapLiveDriver driver) async {
+    final url = driver.avatarUrl;
+    if (url == null || url.isEmpty) return null;
+    if (_avatarUrls[driver.id] == url &&
+        _avatarImageNames.containsKey(driver.id)) {
+      return _avatarImageNames[driver.id];
+    }
+    final bytes = await _makeCircularAvatar(url);
+    if (bytes == null || _map == null) return null;
+    final imageName = 'track-avatar-\${driver.id.hashCode}-\${url.hashCode}';
+    try {
+      await _map!.addImage(imageName, bytes);
+      _avatarUrls[driver.id] = url;
+      _avatarImageNames[driver.id] = imageName;
+      return imageName;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _handleSymbolTap(Symbol symbol) {
+    final id = _symbolDriverIds[symbol.id];
+    if (id == null || !mounted) return;
+    setState(() {
+      _selectedDriverId = id;
+      _followingDriverId = null;
+    });
   }
 
   Future<void> _syncLiveMarkers() async {
@@ -737,37 +831,51 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
     for (final id in removedIds) {
       final symbol = _driverSymbols.remove(id);
       if (symbol != null) {
-        try {
-          await map.removeSymbol(symbol);
-        } catch (_) {}
+        _symbolDriverIds.remove(symbol.id);
+        try { await map.removeSymbol(symbol); } catch (_) {}
       }
+      _avatarImageNames.remove(id);
+      _avatarUrls.remove(id);
+      if (_selectedDriverId == id) _selectedDriverId = null;
+      if (_followingDriverId == id) _followingDriverId = null;
     }
 
     for (final driver in widget.drivers) {
-      final color = _hex(driver.color);
+      final avatarName = await _ensureAvatarImage(driver);
       final speed = driver.speedKmh.isFinite
-          ? '${driver.speedKmh.toStringAsFixed(0)} كم/س'
+          ? '\${driver.speedKmh.toStringAsFixed(0)} كم/س'
           : 'السرعة غير متاحة';
       final options = SymbolOptions(
         geometry: LatLng(driver.latitude, driver.longitude),
-        textField: '● ${driver.name}\n${driver.status} • $speed',
-        textSize: 12,
-        textColor: color,
+        iconImage: avatarName,
+        iconSize: avatarName == null ? 0.0 : 0.72,
+        iconRotate: driver.heading,
+        iconAnchor: 'center',
+        textField: avatarName == null
+            ? '● \${driver.name}\\n\${driver.status} • $speed'
+            : '\${driver.name}\\n\${driver.status} • $speed',
+        textSize: 11,
+        textColor: _hex(driver.color),
         textHaloColor: '#FFFFFF',
         textHaloWidth: 2,
-        textAnchor: 'bottom',
+        textAnchor: 'top',
+        textOffset: const Offset(0, 1.2),
       );
       final existing = _driverSymbols[driver.id];
       try {
         if (existing == null) {
-          _driverSymbols[driver.id] = await map.addSymbol(options);
+          final created = await map.addSymbol(options);
+          _driverSymbols[driver.id] = created;
+          _symbolDriverIds[created.id] = driver.id;
         } else {
           await map.updateSymbol(existing, options);
         }
       } catch (_) {
         _driverSymbols.remove(driver.id);
         try {
-          _driverSymbols[driver.id] = await map.addSymbol(options);
+          final created = await map.addSymbol(options);
+          _driverSymbols[driver.id] = created;
+          _symbolDriverIds[created.id] = driver.id;
         } catch (_) {}
       }
     }
@@ -775,10 +883,7 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
     if (widget.restaurantLatitude != null &&
         widget.restaurantLongitude != null) {
       final options = SymbolOptions(
-        geometry: LatLng(
-          widget.restaurantLatitude!,
-          widget.restaurantLongitude!,
-        ),
+        geometry: LatLng(widget.restaurantLatitude!, widget.restaurantLongitude!),
         textField: '★ المطعم',
         textSize: 15,
         textColor: '#1769C2',
@@ -794,14 +899,10 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
         }
       } catch (_) {
         _restaurantSymbol = null;
-        try {
-          _restaurantSymbol = await map.addSymbol(options);
-        } catch (_) {}
+        try { _restaurantSymbol = await map.addSymbol(options); } catch (_) {}
       }
     } else if (_restaurantSymbol != null) {
-      try {
-        await map.removeSymbol(_restaurantSymbol!);
-      } catch (_) {}
+      try { await map.removeSymbol(_restaurantSymbol!); } catch (_) {}
       _restaurantSymbol = null;
     }
 
@@ -811,6 +912,7 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
       _hasFitted = true;
       _fitKnownLocations();
     }
+    await _followSelectedIfNeeded();
   }
 
   Future<void> _fitKnownLocations() async {
@@ -824,10 +926,8 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
       );
       return;
     }
-    var south = points.first.latitude;
-    var north = south;
-    var west = points.first.longitude;
-    var east = west;
+    var south = points.first.latitude, north = south;
+    var west = points.first.longitude, east = west;
     for (final point in points.skip(1)) {
       south = math.min(south, point.latitude);
       north = math.max(north, point.latitude);
@@ -836,17 +936,36 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
     }
     await map.animateCamera(
       CameraUpdate.newLatLngBounds(
-        LatLngBounds(
-          southwest: LatLng(south, west),
-          northeast: LatLng(north, east),
-        ),
-        left: 56,
-        top: 56,
-        right: 56,
-        bottom: 56,
+        LatLngBounds(southwest: LatLng(south, west), northeast: LatLng(north, east)),
+        left: 56, top: 56, right: 56, bottom: 56,
       ),
       duration: const Duration(milliseconds: 650),
     );
+  }
+
+  Future<void> _followSelectedIfNeeded() async {
+    final id = _followingDriverId;
+    if (id == null || _map == null) return;
+    TrackMapLiveDriver? driver;
+    for (final item in widget.drivers) {
+      if (item.id == id) { driver = item; break; }
+    }
+    if (driver == null) return;
+    await _map!.animateCamera(
+      CameraUpdate.newCameraPosition(CameraPosition(
+        target: LatLng(driver.latitude, driver.longitude),
+        zoom: 17,
+        bearing: driver.heading,
+      )),
+      duration: const Duration(milliseconds: 450),
+    );
+  }
+
+  void _followSelected() {
+    final id = _selectedDriverId;
+    if (id == null) return;
+    setState(() => _followingDriverId = _followingDriverId == id ? null : id);
+    _followSelectedIfNeeded();
   }
 
   @override
@@ -855,77 +974,191 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
             widget.restaurantLongitude != null
         ? LatLng(widget.restaurantLatitude!, widget.restaurantLongitude!)
         : _baghdad;
-    return Stack(
-      children: [
-        MapLibreMap(
-          initialCameraPosition: CameraPosition(
-            target: _knownPoints.isNotEmpty ? _knownPoints.first : fallback,
-            zoom: 14,
-          ),
-          styleString: _style,
-          onMapCreated: (controller) {
-            _map = controller;
-          },
-          onStyleLoadedCallback: () {
-            if (!mounted) return;
-            setState(() => _styleLoaded = true);
-            _syncLiveMarkers();
-          },
-          compassEnabled: true,
-          rotateGesturesEnabled: true,
-          tiltGesturesEnabled: true,
-          zoomGesturesEnabled: true,
-          scrollGesturesEnabled: true,
+    TrackMapLiveDriver? selected;
+    for (final driver in widget.drivers) {
+      if (driver.id == _selectedDriverId) { selected = driver; break; }
+    }
+    return Stack(children: [
+      MapLibreMap(
+        initialCameraPosition: CameraPosition(
+          target: _knownPoints.isNotEmpty ? _knownPoints.first : fallback,
+          zoom: 14,
         ),
+        styleString: _style,
+        onMapCreated: (controller) {
+          _map = controller;
+          controller.onSymbolTapped.add(_handleSymbolTap);
+        },
+        onStyleLoadedCallback: () {
+          if (!mounted) return;
+          setState(() => _styleLoaded = true);
+          _syncLiveMarkers();
+        },
+        compassEnabled: true,
+        rotateGesturesEnabled: true,
+        tiltGesturesEnabled: true,
+        zoomGesturesEnabled: true,
+        scrollGesturesEnabled: true,
+      ),
+      if (selected != null)
         Positioned(
-          right: 12,
-          bottom: 12,
-          child: FloatingActionButton.small(
-            heroTag: 'track-maps-live-fit',
-            tooltip: 'عرض المطعم والسائقين',
-            onPressed: _fitKnownLocations,
-            child: const Icon(Icons.center_focus_strong_rounded),
-          ),
-        ),
-        Positioned(
-          left: 12,
-          bottom: 12,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(.94),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text(
-              'مباشر • ${widget.drivers.length} سائق على الخريطة',
-              style: const TextStyle(
-                color: Color(0xff173b2f),
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-        ),
-        if (!_styleLoaded)
-          const Center(child: CircularProgressIndicator()),
-        if (_styleLoaded && widget.drivers.isEmpty &&
-            (widget.restaurantLatitude == null ||
-                widget.restaurantLongitude == null))
-          const Positioned(
-            top: 12,
-            left: 12,
-            right: 12,
-            child: Card(
-              child: Padding(
-                padding: EdgeInsets.all(10),
-                child: Text(
-                  'بانتظار وصول مواقع السائقين أو حفظ موقع المطعم.',
-                  textAlign: TextAlign.center,
+          left: 12, right: 12, bottom: 64,
+          child: Card(
+            elevation: 8,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(children: [
+                CircleAvatar(
+                  radius: 25,
+                  backgroundImage: selected.avatarUrl == null || selected.avatarUrl!.isEmpty
+                      ? null : NetworkImage(selected.avatarUrl!),
+                  child: selected.avatarUrl == null || selected.avatarUrl!.isEmpty
+                      ? const Icon(Icons.delivery_dining_rounded) : null,
                 ),
-              ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: InkWell(
+                    onTap: _followSelected,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(selected.name, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                        Text(
+                          _followingDriverId == selected.id
+                              ? 'الكاميرا تتبع المندوب واتجاهه'
+                              : 'اضغط على الاسم لمتابعة المندوب',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (widget.onDriverDetails != null)
+                  IconButton(
+                    tooltip: 'تفاصيل الحركة',
+                    onPressed: () => widget.onDriverDetails!(selected!),
+                    icon: const Icon(Icons.info_outline_rounded),
+                  ),
+                IconButton(
+                  tooltip: 'إغلاق البطاقة',
+                  onPressed: () => setState(() {
+                    _selectedDriverId = null;
+                    _followingDriverId = null;
+                  }),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ]),
             ),
           ),
-      ],
-    );
+        ),
+      Positioned(
+        right: 12, bottom: 12,
+        child: FloatingActionButton.small(
+          heroTag: 'track-maps-live-fit',
+          tooltip: 'عرض المطعم والسائقين',
+          onPressed: _fitKnownLocations,
+          child: const Icon(Icons.center_focus_strong_rounded),
+        ),
+      ),
+      Positioned(
+        left: 12, bottom: 12,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(color: Colors.white.withOpacity(.94), borderRadius: BorderRadius.circular(10)),
+          child: Text(
+            'مباشر • \${widget.drivers.length} سائق على الخريطة',
+            style: const TextStyle(color: Color(0xff173b2f), fontSize: 11, fontWeight: FontWeight.w800),
+          ),
+        ),
+      ),
+      if (!_styleLoaded) const Center(child: CircularProgressIndicator()),
+    ]);
   }
+}
+
+/// Historical route viewer rendered with the same Track Maps style.
+class TrackMapsRouteHistoryMap extends StatefulWidget {
+  final List<LatLng> points;
+  const TrackMapsRouteHistoryMap({super.key, required this.points});
+
+  @override
+  State<TrackMapsRouteHistoryMap> createState() => _TrackMapsRouteHistoryMapState();
+}
+
+class _TrackMapsRouteHistoryMapState extends State<TrackMapsRouteHistoryMap> {
+  static const LatLng _fallback = LatLng(33.3152, 44.3661);
+  MapLibreMapController? _map;
+  bool _loaded = false;
+  Line? _route;
+  final List<Symbol> _markers = [];
+
+  @override
+  void didUpdateWidget(covariant TrackMapsRouteHistoryMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_loaded) WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _drawRoute();
+    });
+  }
+
+  Future<void> _drawRoute() async {
+    final map = _map;
+    if (map == null || !_loaded || !mounted) return;
+    if (_route != null) {
+      try { await map.removeLine(_route!); } catch (_) {}
+      _route = null;
+    }
+    for (final marker in _markers) {
+      try { await map.removeSymbol(marker); } catch (_) {}
+    }
+    _markers.clear();
+    if (widget.points.isEmpty) return;
+    if (widget.points.length > 1) {
+      _route = await map.addLine(LineOptions(
+        geometry: widget.points, lineColor: '#1769C2', lineWidth: 5, lineOpacity: .9,
+      ));
+    }
+    _markers.add(await map.addSymbol(SymbolOptions(
+      geometry: widget.points.first, textField: 'بداية الحركة',
+      textColor: '#169B62', textHaloColor: '#FFFFFF', textHaloWidth: 2, textSize: 12,
+    )));
+    if (widget.points.length > 1) {
+      _markers.add(await map.addSymbol(SymbolOptions(
+        geometry: widget.points.last, textField: 'آخر موقع',
+        textColor: '#D64545', textHaloColor: '#FFFFFF', textHaloWidth: 2, textSize: 12,
+      )));
+    }
+    if (widget.points.length == 1) {
+      await map.animateCamera(CameraUpdate.newLatLngZoom(widget.points.first, 16));
+    } else {
+      var south = widget.points.first.latitude, north = south;
+      var west = widget.points.first.longitude, east = west;
+      for (final p in widget.points.skip(1)) {
+        south = math.min(south, p.latitude); north = math.max(north, p.latitude);
+        west = math.min(west, p.longitude); east = math.max(east, p.longitude);
+      }
+      await map.animateCamera(CameraUpdate.newLatLngBounds(
+        LatLngBounds(southwest: LatLng(south, west), northeast: LatLng(north, east)),
+        left: 40, top: 40, right: 40, bottom: 40,
+      ));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(children: [
+    MapLibreMap(
+      initialCameraPosition: CameraPosition(
+        target: widget.points.isEmpty ? _fallback : widget.points.first, zoom: 14,
+      ),
+      styleString: 'https://tiles.openfreemap.org/styles/liberty',
+      onMapCreated: (controller) => _map = controller,
+      onStyleLoadedCallback: () {
+        if (mounted) setState(() => _loaded = true);
+        _drawRoute();
+      },
+      compassEnabled: true, rotateGesturesEnabled: true,
+      zoomGesturesEnabled: true, scrollGesturesEnabled: true,
+    ),
+    if (!_loaded) const Center(child: CircularProgressIndicator()),
+  ]);
 }
