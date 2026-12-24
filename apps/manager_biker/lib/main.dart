@@ -655,6 +655,10 @@ class _ManagerPageState extends State<ManagerPage>{
     return result;
   }
 
+  String get managerMapTiles => mapboxAccessToken.isNotEmpty
+      ? 'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}?access_token=$mapboxAccessToken'
+      : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+
   Widget _managerMap(List<LiveDriver> drivers) {
     final coordinates = <LatLng>[
       for (final driver in drivers) LatLng(driver.lat, driver.lng),
@@ -688,7 +692,7 @@ class _ManagerPageState extends State<ManagerPage>{
         interactionOptions: const InteractionOptions(flags: InteractiveFlag.all),
       ),
       children: [
-        TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'com.track_biker.manager', maxZoom: 19),
+        TileLayer(urlTemplate: managerMapTiles, userAgentPackageName: 'com.track_biker.manager', maxZoom: 19),
         MarkerLayer(markers: [
           for (final driver in drivers)
             Marker(
@@ -983,10 +987,6 @@ class _ManagerPageState extends State<ManagerPage>{
       ...connectivityAlerts.map((a) => AppAlert.fromServer(a, connection: true)),
       ...alerts.map((a) => AppAlert.fromServer(a, connection: false)),
     ];
-    final mapTiles = mapboxAccessToken.isNotEmpty
-        ? 'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}?access_token=$mapboxAccessToken'
-        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-
     return ManagerShell(
       key: shellKey,
       drawer: buildPreferencesDrawer(context),
