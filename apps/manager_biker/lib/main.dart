@@ -23,6 +23,7 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'driver_navigation_page.dart';
+import 'track_maps_prototype_page.dart';
 
 final baghdad = tz.getLocation('Asia/Baghdad');
 DateTime baghdadNow() => tz.TZDateTime.now(baghdad);
@@ -649,6 +650,14 @@ class _ManagerPageState extends State<ManagerPage>{
               const Text('التتبع المباشر',style:TextStyle(fontSize:21,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
               TextButton.icon(onPressed:load,icon:const Icon(Icons.refresh),label:const Text('تحديث')),
             ]),
+            SizedBox(
+              width:double.infinity,
+              child:FilledButton.tonalIcon(
+                onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const TrackMapsPrototypePage())),
+                icon:const Icon(Icons.explore_rounded),
+                label:const Text('تجربة Track Maps الجديدة'),
+              ),
+            ),
             Container(
               height:330,
               clipBehavior:Clip.antiAlias,
@@ -939,6 +948,12 @@ class _BikerPageState extends State<BikerPage>{
             ])),
             const SizedBox(height:16),
             FilledButton.tonalIcon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DriverNavigationPage(mapboxToken:mapboxAccessToken))),icon:const Icon(Icons.navigation_rounded),label:const Text('فتح الملاحة واختيار الوجهة')),
+            const SizedBox(height:8),
+            OutlinedButton.icon(
+              onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const TrackMapsPrototypePage())),
+              icon:const Icon(Icons.explore_rounded),
+              label:const Text('تجربة Track Maps الجديدة'),
+            ),
             const SizedBox(height:10),
             Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
               const Text('موقعي المباشر',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
