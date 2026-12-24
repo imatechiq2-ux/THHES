@@ -78,3 +78,20 @@ CREATE TABLE IF NOT EXISTS live_biker_locations (
   recorded_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS live_biker_locations_restaurant_idx ON live_biker_locations(restaurant_id, recorded_at DESC);
+
+
+-- Append-only GPS history for restaurant-owned driver route reports.
+CREATE TABLE IF NOT EXISTS biker_location_history (
+ id bigserial PRIMARY KEY,
+ restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+ biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ shift_id uuid NOT NULL REFERENCES biker_shifts(id) ON DELETE CASCADE,
+ latitude numeric(10,7) NOT NULL CHECK(latitude BETWEEN -90 AND 90),
+ longitude numeric(10,7) NOT NULL CHECK(longitude BETWEEN -180 AND 180),
+ speed_kmh numeric(6,2),
+ accuracy_m numeric(7,2),
+ movement_state text NOT NULL DEFAULT 'unknown',
+ recorded_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS biker_location_history_driver_time_idx
+ ON biker_location_history(restaurant_id,biker_user_id,recorded_at DESC);
