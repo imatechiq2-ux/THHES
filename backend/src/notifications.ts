@@ -16,7 +16,7 @@ export async function notifyUser(userId: string, title: string, body: string, da
   if (!tokens.length || !firebaseReady()) return { sent: 0, configured: firebaseReady() };
   const response = await getMessaging().sendEachForMulticast({
     tokens, notification: { title, body }, data,
-    android: { priority: "high", notification: { channelId: "zadfood_orders", sound: "default" } }
+    android: { priority: "high", notification: { channelId: "track_driver_warnings_v1", sound: "default", defaultSound: true, defaultVibrateTimings: true } }
   });
   const invalid: string[] = [];
   response.responses.forEach((r,i)=>{ if (!r.success && ["messaging/registration-token-not-registered","messaging/invalid-registration-token"].includes(r.error?.code ?? "")) invalid.push(tokens[i]); });
