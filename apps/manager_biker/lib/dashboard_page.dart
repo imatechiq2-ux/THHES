@@ -7,7 +7,7 @@ import 'modern_widgets.dart';
 
 class LiveDriver {
   final Driver info;
-  final double lat, lng;
+  final double? lat, lng;
   const LiveDriver({required this.info, required this.lat, required this.lng});
 
   bool get isStopped => info.status == DriverStatus.online && info.speed < 3;
@@ -107,8 +107,8 @@ class _DashboardPageState extends State<DashboardPage> {
 
   double? toRestaurant(LiveDriver d) {
     final lat = widget.restaurantLat, lng = widget.restaurantLng;
-    if (lat == null || lng == null) return null;
-    return distanceKm(lat, lng, d.lat, d.lng);
+    if (lat == null || lng == null || d.lat == null || d.lng == null) return null;
+    return distanceKm(lat, lng, d.lat!, d.lng!);
   }
 
   Widget driverCard(LiveDriver d, bool nearest) {

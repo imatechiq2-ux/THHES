@@ -557,6 +557,11 @@ class _ManagerPageState extends State<ManagerPage>{
         break;
       }
     }
+    // The bikers endpoint also carries its latest joined location. Use it when
+    // the separate live-locations response has not arrived yet.
+    if (location == null && biker['recorded_at'] != null) {
+      location = biker;
+    }
     final onShift = shifts.any((shift) =>
       shift['biker_user_id']?.toString() == id &&
       ['active', 'end_requested'].contains(shift['status']));
@@ -633,26 +638,26 @@ class _ManagerPageState extends State<ManagerPage>{
   }
 
   List<LiveDriver> get liveDrivers {
-    final result = <LiveDriver>[];
-    for (final location in locations) {
-      final id = location['biker_user_id']?.toString();
-      Map<String, dynamic>? biker;
-      for (final candidate in bikers) {
-        if (candidate['id']?.toString() == id) {
-          biker = candidate;
+    // Keep every restaurant-assigned driver visible, including off-shift drivers
+    // and drivers who have not sent a GPS location. Never invent map coordinates.
+    return bikers.map((biker) {
+      final id = biker['id']?.toString();
+      Map<String, dynamic>? location;
+      for (final candidate in locations) {
+        if (candidate['biker_user_id']?.toString() == id) {
+          location = candidate;
           break;
         }
       }
-      final rawLat = location['latitude'];
-      final rawLng = location['longitude'];
-      if (biker == null || rawLat == null || rawLng == null) continue;
-      result.add(LiveDriver(
+      location ??= biker['recorded_at'] != null ? biker : null;
+      final rawLat = location?['latitude'] ?? biker['latitude'];
+      final rawLng = location?['longitude'] ?? biker['longitude'];
+      return LiveDriver(
         info: _driverForBiker(biker),
-        lat: (rawLat as num).toDouble(),
-        lng: (rawLng as num).toDouble(),
-      ));
-    }
-    return result;
+        lat: rawLat is num ? rawLat.toDouble() : double.tryParse(rawLat?.toString() ?? ''),
+        lng: rawLng is num ? rawLng.toDouble() : double.tryParse(rawLng?.toString() ?? ''),
+      );
+    }).toList();
   }
 
   String get managerMapTiles => mapboxAccessToken.isNotEmpty
@@ -661,7 +666,9 @@ class _ManagerPageState extends State<ManagerPage>{
 
   Widget _managerMap(List<LiveDriver> drivers) {
     final coordinates = <LatLng>[
-      for (final driver in drivers) LatLng(driver.lat, driver.lng),
+      for (final driver in drivers)
+        if (driver.lat != null && driver.lng != null)
+          LatLng(driver.lat!, driver.lng!),
       if (restaurantLat != null && restaurantLng != null)
         LatLng(restaurantLat!, restaurantLng!),
     ];
@@ -695,8 +702,9 @@ class _ManagerPageState extends State<ManagerPage>{
         TileLayer(urlTemplate: managerMapTiles, userAgentPackageName: 'com.track_biker.manager', maxZoom: 19),
         MarkerLayer(markers: [
           for (final driver in drivers)
-            Marker(
-              point: LatLng(driver.lat, driver.lng),
+            if (driver.lat != null && driver.lng != null)
+              Marker(
+              point: LatLng(driver.lat!, driver.lng!),
               width: 130,
               height: 82,
               child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1035,6 +1043,7 @@ class _ManagerPageState extends State<ManagerPage>{
             final biker = bikers.cast<Map<String, dynamic>?>().firstWhere(
               (b) => b?['phone']?.toString() == driver.info.phone ||
                   b?['phone_number']?.toString() == driver.info.phone ||
+                  b?['phone_e164']?.toString() == driver.info.phone ||
                   b?['mobile']?.toString() == driver.info.phone,
               orElse: () => null,
             );
@@ -1044,6 +1053,7 @@ class _ManagerPageState extends State<ManagerPage>{
             final biker = bikers.cast<Map<String, dynamic>?>().firstWhere(
               (b) => b?['phone']?.toString() == driver.info.phone ||
                   b?['phone_number']?.toString() == driver.info.phone ||
+                  b?['phone_e164']?.toString() == driver.info.phone ||
                   b?['mobile']?.toString() == driver.info.phone,
               orElse: () => null,
             );
