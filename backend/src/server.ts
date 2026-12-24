@@ -450,18 +450,18 @@ app.get("/v1/restaurant/bikers/:bikerId/documents",auth,roles("restaurant"),asyn
  const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
  const owned=await pool.query("select 1 from restaurant_bikers where restaurant_id=$1 and biker_user_id=$2 and active=true",[restaurantId,req.params.bikerId]);
  if(!owned.rowCount)return res.status(404).json({error:"biker_not_found"});
- const q=await pool.query("select id,document_type,storage_path,created_at from employee_documents where restaurant_id=$1 and biker_user_id=$2 order by document_type",[restaurantId,req.params.bikerId]);
+ const q=await pool.query("select id,document_type,storage_path,card_number,created_at from employee_documents where restaurant_id=$1 and biker_user_id=$2 order by document_type",[restaurantId,req.params.bikerId]);
  res.json({documents:q.rows});
 });
 app.post("/v1/restaurant/bikers/:bikerId/documents",auth,roles("restaurant"),async(req:any,res)=>{
- const parsed=z.object({documentType:z.enum(["national_front","national_back","residence_front","residence_back"]),storagePath:z.string().min(1).max(500)}).safeParse(req.body);
+ const parsed=z.object({documentType:z.enum(["national_front","national_back","residence_front","residence_back"]),storagePath:z.string().min(1).max(500),cardNumber:z.string().max(100).optional().nullable()}).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
  const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
  const owned=await pool.query("select 1 from restaurant_bikers where restaurant_id=$1 and biker_user_id=$2 and active=true",[restaurantId,req.params.bikerId]);
  if(!owned.rowCount)return res.status(404).json({error:"biker_not_found"});
  const expectedPrefix="employee-documents/"+restaurantId+"/"+req.params.bikerId+"/"+parsed.data.documentType+"-";
  if(!parsed.data.storagePath.startsWith(expectedPrefix))return res.status(400).json({error:"invalid_document_path"});
- const q=await pool.query("insert into employee_documents(restaurant_id,biker_user_id,document_type,storage_path,uploaded_by) values($1,$2,$3,$4,$5) on conflict(biker_user_id,document_type) do update set storage_path=excluded.storage_path,uploaded_by=excluded.uploaded_by,created_at=now() returning id,document_type,storage_path,created_at",[restaurantId,req.params.bikerId,parsed.data.documentType,parsed.data.storagePath,req.user.sub]);
+ const q=await pool.query("insert into employee_documents(restaurant_id,biker_user_id,document_type,storage_path,card_number,uploaded_by) values($1,$2,$3,$4,$5,$6) on conflict(biker_user_id,document_type) do update set storage_path=excluded.storage_path,card_number=coalesce(excluded.card_number,employee_documents.card_number),uploaded_by=excluded.uploaded_by,created_at=now() returning id,document_type,storage_path,card_number,created_at",[restaurantId,req.params.bikerId,parsed.data.documentType,parsed.data.storagePath,parsed.data.cardNumber?.trim()||null,req.user.sub]);
  res.status(201).json({document:q.rows[0]});
 });
 app.get("/v1/biker/documents",auth,roles("biker"),async(req:any,res)=>{
@@ -682,6 +682,7 @@ async function start(){
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE(biker_user_id,document_type)
  )`);
+ await pool.query("ALTER TABLE employee_documents ADD COLUMN IF NOT EXISTS card_number text");
  await pool.query("CREATE INDEX IF NOT EXISTS employee_documents_restaurant_idx ON employee_documents(restaurant_id,biker_user_id)");
  await pool.query(`CREATE TABLE IF NOT EXISTS biker_activity_log(id bigserial PRIMARY KEY,restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,actor_user_id uuid REFERENCES users(id),event_type text NOT NULL,details jsonb NOT NULL DEFAULT '{}'::jsonb,created_at timestamptz NOT NULL DEFAULT now())`);
  await pool.query("CREATE INDEX IF NOT EXISTS biker_activity_restaurant_time_idx ON biker_activity_log(restaurant_id,created_at DESC)");
