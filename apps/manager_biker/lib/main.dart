@@ -193,24 +193,48 @@ void showDriverWarningBanner({required String title,required String body,String?
 Future<void> main() async {
  WidgetsFlutterBinding.ensureInitialized();
  tzdata.initializeTimeZones();
- appThemeMode.value=(await secureStore.read(key:'track_theme_mode'))=='dark'?ThemeMode.dark:ThemeMode.light;
- appLocale.value=(await secureStore.read(key:'track_locale'))=='en'?const Locale('en'):const Locale('ar');
- await Firebase.initializeApp();
- await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true);
- await localNotifications.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher')));
- final androidNotifications=localNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
- await androidNotifications?.createNotificationChannel(alertChannel);
- await androidNotifications?.createNotificationChannel(driverWarningChannel);
- FirebaseMessaging.onMessage.listen((message){
-  final title=message.notification?.title??'تحذير من إدارة المطعم';
-  final body=message.notification?.body??'لديك تحذير جديد';
-  if(message.data['type']=='biker_alert'){
-   showDriverWarningBanner(title:title,body:body,id:message.data['alertId']);
-   return;
-  }
-  localNotifications.show(message.hashCode,title,body,NotificationDetails(android:AndroidNotificationDetails(alertChannel.id,alertChannel.name,channelDescription:alertChannel.description,importance:Importance.max,priority:Priority.high,playSound:true)));
- });
+
+ // Show the application immediately. Optional platform services must not
+ // prevent the first Flutter frame from being rendered.
  runApp(const TrackApp());
+ unawaited(_initializeAppServices());
+}
+
+Future<void> _initializeAppServices() async {
+ try {
+  final savedTheme = await secureStore.read(key:'track_theme_mode');
+  appThemeMode.value = savedTheme == 'dark' ? ThemeMode.dark : ThemeMode.light;
+ } catch (error) {
+  debugPrint('Track theme preference unavailable: $error');
+ }
+ try {
+  final savedLocale = await secureStore.read(key:'track_locale');
+  appLocale.value = savedLocale == 'en' ? const Locale('en') : const Locale('ar');
+ } catch (error) {
+  debugPrint('Track locale preference unavailable: $error');
+ }
+
+ try {
+  await Firebase.initializeApp();
+  await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true);
+  await localNotifications.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher')));
+  final androidNotifications=localNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  await androidNotifications?.createNotificationChannel(alertChannel);
+  await androidNotifications?.createNotificationChannel(driverWarningChannel);
+  FirebaseMessaging.onMessage.listen((message){
+   final title=message.notification?.title??'تحذير من إدارة المطعم';
+   final body=message.notification?.body??'لديك تحذير جديد';
+   if(message.data['type']=='biker_alert'){
+    showDriverWarningBanner(title:title,body:body,id:message.data['alertId']);
+    return;
+   }
+   localNotifications.show(message.hashCode,title,body,NotificationDetails(android:AndroidNotificationDetails(alertChannel.id,alertChannel.name,channelDescription:alertChannel.description,importance:Importance.max,priority:Priority.high,playSound:true)));
+  });
+ } catch (error, stackTrace) {
+  // Firebase or notification setup may fail on a device; keep the app usable.
+  debugPrint('Track push/notification initialization failed: $error');
+  debugPrintStack(stackTrace:stackTrace);
+ }
 }
 
 class TrackApp extends StatelessWidget {
