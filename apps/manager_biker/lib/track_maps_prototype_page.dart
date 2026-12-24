@@ -18,7 +18,6 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
 
   MapLibreMapController? _controller;
   bool _styleLoaded = false;
-  String? _mapError;
 
   void _onMapCreated(MapLibreMapController controller) {
     _controller = controller;
@@ -26,10 +25,6 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
 
   void _onStyleLoaded() {
     if (mounted) setState(() => _styleLoaded = true);
-  }
-
-  void _showMapError(Object error) {
-    if (mounted) setState(() => _mapError = error.toString());
   }
 
   void _moveToBaghdad() {
@@ -69,7 +64,6 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
             tiltGesturesEnabled: true,
             zoomGesturesEnabled: true,
             scrollGesturesEnabled: true,
-            onMapError: (message) => _showMapError(message),
           ),
           Positioned(
             left: 12,
@@ -95,10 +89,9 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
                             style: TextStyle(fontWeight: FontWeight.w900),
                           ),
                           Text(
-                            _mapError ??
-                                (_styleLoaded
-                                    ? 'تم تحميل نموذج الخريطة'
-                                    : 'جارٍ تحميل خريطة بغداد...'),
+                            _styleLoaded
+                                ? 'تم تحميل نموذج الخريطة'
+                                : 'جارٍ تحميل خريطة بغداد...',
                             style: const TextStyle(fontSize: 12),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -106,7 +99,7 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
                         ],
                       ),
                     ),
-                    if (!_styleLoaded && _mapError == null)
+                    if (!_styleLoaded)
                       const SizedBox(
                         width: 18,
                         height: 18,
