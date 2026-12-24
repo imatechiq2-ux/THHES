@@ -751,12 +751,12 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
       final frame = await codec.getNextFrame();
       final source = frame.image;
       final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, 112, 112));
-      final circle = Path()..addOval(const Rect.fromLTWH(2, 2, 108, 108));
+      final canvas = ui.Canvas(recorder, const ui.Rect.fromLTWH(0, 0, 112, 112));
+      final circle = ui.Path()..addOval(const ui.Rect.fromLTWH(2, 2, 108, 108));
       canvas.save();
       canvas.clipPath(circle);
       final side = math.min(source.width, source.height).toDouble();
-      final sourceRect = Rect.fromLTWH(
+      final sourceRect = ui.Rect.fromLTWH(
         (source.width - side) / 2,
         (source.height - side) / 2,
         side,
@@ -765,16 +765,16 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
       canvas.drawImageRect(
         source,
         sourceRect,
-        const Rect.fromLTWH(2, 2, 108, 108),
-        Paint()..isAntiAlias = true,
+        const ui.Rect.fromLTWH(2, 2, 108, 108),
+        ui.Paint()..isAntiAlias = true,
       );
       canvas.restore();
       canvas.drawCircle(
-        const Offset(56, 56),
+        const ui.Offset(56, 56),
         54,
-        Paint()
+        ui.Paint()
           ..color = Colors.white
-          ..style = PaintingStyle.stroke
+          ..style = ui.PaintingStyle.stroke
           ..strokeWidth = 4,
       );
       final picture = recorder.endRecording();
