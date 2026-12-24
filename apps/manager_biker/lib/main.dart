@@ -34,6 +34,47 @@ const secureStore = FlutterSecureStorage();
 final ValueNotifier<ThemeMode> appThemeMode=ValueNotifier(ThemeMode.light);
 final ValueNotifier<Locale> appLocale=ValueNotifier(const Locale('ar'));
 bool get isEnglish=>appLocale.value.languageCode=='en';
+
+class MotionStatusView {
+  final String code;
+  final String label;
+  final IconData icon;
+  final Color color;
+  const MotionStatusView(this.code,this.label,this.icon,this.color);
+}
+
+double? readSpeedKmh(dynamic value) {
+  if (value is num) return value.toDouble();
+  return double.tryParse(value?.toString() ?? '');
+}
+
+bool isLocationStale(dynamic recordedAt) {
+  final parsed = DateTime.tryParse(recordedAt?.toString() ?? '');
+  return parsed == null || DateTime.now().difference(parsed.toLocal()).inSeconds > 75;
+}
+
+MotionStatusView motionStatusFor({
+  String? state,
+  double? speedKmh,
+  bool stale = false,
+}) {
+  if (stale) return const MotionStatusView('stale','بيانات الموقع قديمة',Icons.signal_wifi_connected_no_internet_4_rounded,Color(0xff78909c));
+  switch (state) {
+    case 'stopped':
+      return const MotionStatusView('stopped','متوقف',Icons.pause_circle_filled_rounded,Color(0xffe05252));
+    case 'congested':
+      return const MotionStatusView('congested','ازدحام محتمل',Icons.traffic_rounded,Color(0xffef8f27));
+    case 'slow':
+      return const MotionStatusView('slow','حركة بطيئة',Icons.slow_motion_video_rounded,Color(0xffe0ad22));
+    case 'moving':
+      return const MotionStatusView('moving','يتحرك',Icons.navigation_rounded,Color(0xff20a56b));
+  }
+  if (speedKmh == null) return const MotionStatusView('unknown','بانتظار GPS',Icons.gps_not_fixed_rounded,Color(0xff78909c));
+  if (speedKmh < 2.5) return const MotionStatusView('stopped','متوقف',Icons.pause_circle_filled_rounded,Color(0xffe05252));
+  if (speedKmh < 12) return const MotionStatusView('slow','حركة بطيئة',Icons.slow_motion_video_rounded,Color(0xffe0ad22));
+  return const MotionStatusView('moving','يتحرك',Icons.navigation_rounded,Color(0xff20a56b));
+}
+
 final localAuth = LocalAuthentication();
 final localNotifications = FlutterLocalNotificationsPlugin();
 const alertChannel = AndroidNotificationChannel('zadfood_orders','تنبيهات Track',description:'تنبيهات الشفت والسلامة والمحادثات',importance:Importance.max,playSound:true);
@@ -623,10 +664,18 @@ class _ManagerPageState extends State<ManagerPage>{
                   ),
                   MarkerLayer(markers:points.map((p){
                     final point=LatLng(double.parse(p['latitude'].toString()),double.parse(p['longitude'].toString()));
-                    return Marker(point:point,width:116,height:82,child:Column(mainAxisSize:MainAxisSize.min,children:[
-                      Container(padding:const EdgeInsets.all(2),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(30),border:Border.all(color:const Color(0xff176b4d),width:2),boxShadow:const [BoxShadow(color:Color(0x33000000),blurRadius:5)]),child:avatar(p,radius:19)),
+                    final speed=readSpeedKmh(p['speed_kmh']);
+                    final motion=motionStatusFor(state:(p['traffic_state']??p['movement_state'])?.toString(),speedKmh:speed,stale:isLocationStale(p['recorded_at']));
+                    return Marker(point:point,width:148,height:108,child:Column(mainAxisSize:MainAxisSize.min,children:[
+                      Container(padding:const EdgeInsets.all(2),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(30),border:Border.all(color:motion.color,width:3),boxShadow:const [BoxShadow(color:Color(0x33000000),blurRadius:5)]),child:avatar(p,radius:19)),
                       const SizedBox(height:3),
                       Container(padding:const EdgeInsets.symmetric(horizontal:7,vertical:3),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(8),boxShadow:const [BoxShadow(color:Color(0x22000000),blurRadius:4)]),child:Text((p['biker_name']??p['full_name']??'سائق').toString(),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w800))),
+                      const SizedBox(height:2),
+                      Container(padding:const EdgeInsets.symmetric(horizontal:7,vertical:3),decoration:BoxDecoration(color:motion.color,borderRadius:BorderRadius.circular(9),boxShadow:const [BoxShadow(color:Color(0x22000000),blurRadius:3)]),child:Row(mainAxisSize:MainAxisSize.min,children:[
+                        Icon(motion.icon,color:Colors.white,size:12),const SizedBox(width:3),
+                        Text(motion.code=='stopped'?'متوقف':motion.code=='congested'?'ازدحام':motion.code=='slow'?'بطيء':motion.code=='stale'?'قديم':motion.code=='moving'?'يتحرك':'GPS',style:const TextStyle(color:Colors.white,fontSize:10,fontWeight:FontWeight.w900)),
+                        const SizedBox(width:5),Text(speed==null?'—':'${speed.toStringAsFixed(0)}',style:const TextStyle(color:Colors.white,fontSize:10,fontWeight:FontWeight.w900)),
+                      ])),
                     ]));
                   }).toList()),
                   RichAttributionWidget(attributions:[TextSourceAttribution(mapboxAccessToken.isNotEmpty?'© Mapbox © OpenStreetMap':'© OpenStreetMap',onTap:()=>{} )]),
@@ -635,7 +684,7 @@ class _ManagerPageState extends State<ManagerPage>{
                 Positioned(right:12,bottom:12,child:FloatingActionButton.small(heroTag:'manager-map-center',onPressed:()=>mapController.move(center,points.isEmpty?11:14),tooltip:'توسيط الخريطة على السائقين',child:const Icon(Icons.my_location_rounded))),
               ]),
             ),
-            const Padding(padding:EdgeInsets.only(top:7),child:Text('تظهر أسماء الشوارع والطرق عند تحميل طبقة الخريطة. استخدم زر تحديد الموقع للعودة إلى السائقين، والتحديث لجلب المواقع الجديدة.',style:TextStyle(fontSize:11,color:Colors.black54))),
+            const Padding(padding:EdgeInsets.only(top:7),child:Text('تظهر أسماء الشوارع والطرق. الحالة والسرعة تقدير من GPS، ويظهر الازدحام المحتمل عند استمرار السرعة المنخفضة 45 ثانية.',style:TextStyle(fontSize:11,color:Colors.black54))),
             const SizedBox(height:20),
             Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
               const Text('السائقون المباشرون',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
@@ -651,7 +700,15 @@ class _ManagerPageState extends State<ManagerPage>{
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                   Text((p['biker_name']??p['full_name']??'سائق').toString(),style:const TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
                   const SizedBox(height:4),
-                  Text('${p['movement_state']=='stopped'?'سرعة منخفضة أو توقف محتمل':'يتحرك'} • ${p['speed_kmh']??'—'} كم/س',style:const TextStyle(color:Colors.black54,fontSize:12)),
+                  Builder(builder:(context){
+                    final speed=readSpeedKmh(p['speed_kmh']);
+                    final motion=motionStatusFor(state:(p['traffic_state']??p['movement_state'])?.toString(),speedKmh:speed,stale:isLocationStale(p['recorded_at']));
+                    return Row(children:[
+                      Icon(motion.icon,color:motion.color,size:18),const SizedBox(width:5),
+                      Expanded(child:Text(motion.label,style:TextStyle(color:motion.color,fontWeight:FontWeight.w900,fontSize:12))),
+                      Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:5),decoration:BoxDecoration(color:motion.color.withOpacity(.12),borderRadius:BorderRadius.circular(10)),child:Row(mainAxisSize:MainAxisSize.min,children:[Icon(Icons.speed_rounded,color:motion.color,size:15),const SizedBox(width:4),Text(speed==null?'—':'${speed.toStringAsFixed(0)} كم/س',style:TextStyle(color:motion.color,fontWeight:FontWeight.w900,fontSize:12))])),
+                    ]);
+                  }),
                   Text('آخر تحديث: ${(p['recorded_at']??'').toString().length>=16?(p['recorded_at']).toString().substring(11,16):'—'}',style:const TextStyle(color:Colors.black45,fontSize:11)),
                 ])),
                 IconButton(tooltip:'سجل النشاط',onPressed:()=>showActivity(p['biker_user_id'].toString(),(p['biker_name']??'سائق').toString()),icon:const Icon(Icons.history,color:Color(0xff1769c2))),
@@ -729,7 +786,7 @@ class _ChatPageState extends State<ChatPage>{
 class BikerPage extends StatefulWidget {const BikerPage({super.key});@override State<BikerPage> createState()=>_BikerPageState();}
 class _BikerPageState extends State<BikerPage>{
   final MapController mapController=MapController();
-  Map<String,dynamic>? shift;Map<String,dynamic>? profile;List<Map<String,dynamic>> alerts=[];StreamSubscription<Position>? gps;io.Socket? socket;String message='';bool busy=false;DateTime? lastGpsSuccess;bool gpsConnected=false;Position? currentPosition;
+  Map<String,dynamic>? shift;Map<String,dynamic>? profile;List<Map<String,dynamic>> alerts=[];String trafficState='unknown';StreamSubscription<Position>? gps;io.Socket? socket;String message='';bool busy=false;DateTime? lastGpsSuccess;bool gpsConnected=false;Position? currentPosition;
   @override void initState(){super.initState();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:alert',(data){if(data is Map){final alert=Map<String,dynamic>.from(data);if(mounted)setState(()=>alerts=[alert,...alerts]);SystemSound.play(SystemSoundType.alert);if(mounted)showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(alert['title']??'تنبيه من الإدارة'),content:Text(alert['message']??''),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('حسناً'))]));}});socket!.on('shift:end_decision',(data){if(data is Map&&data['decision']=='approved'){gps?.cancel();}loadProfile();loadShift();});socket!.on('shift:due',(_)=>loadShift());socket!.on('shift:expired',(_){gps?.cancel();gps=null;loadShift();});loadShift();loadProfile();}
   Future<void> loadShift()async{try{final d=await api.request('GET','/v1/biker/shift');final a=await api.request('GET','/v1/biker/alerts');if(mounted)setState(()=>{shift=d['shift'],alerts=List<Map<String,dynamic>>.from(a['alerts'])});if(d['shift']!=null&&['active','end_requested'].contains(d['shift']['status'])&&gps==null){await beginGps();}}catch(e){if(mounted)setState(()=>message=e.toString());}}
   Future<void> loadProfile()async{try{final d=await api.request('GET','/v1/biker/profile');if(mounted)setState(()=>profile=Map<String,dynamic>.from(d['profile']));}catch(_){}}
@@ -770,12 +827,13 @@ class _BikerPageState extends State<BikerPage>{
       : const LocationSettings(accuracy:LocationAccuracy.high,distanceFilter:0);
     gps=Geolocator.getPositionStream(locationSettings:settings).listen((p)async{
       try{
-        await api.request('POST','/v1/biker/location',body:{
+        final gpsReply=await api.request('POST','/v1/biker/location',body:{
           'latitude':p.latitude,'longitude':p.longitude,
           'speedKmh':(p.speed*3.6).clamp(0,300),
           'heading':p.heading,'accuracyM':p.accuracy
         });
-        if(mounted)setState(()=>{lastGpsSuccess=DateTime.now(),gpsConnected=true,currentPosition=p,message='تم إرسال الموقع إلى الخادم بنجاح.'});
+        final live=Map<String,dynamic>.from(gpsReply['location']??{});
+        if(mounted)setState(()=>{lastGpsSuccess=DateTime.now(),gpsConnected=true,currentPosition=p,trafficState:(live['traffic_state']??'unknown').toString(),message='تم إرسال الموقع إلى الخادم بنجاح.'});
       }catch(e){
         if(mounted)setState(()=>{gpsConnected=false,message='GPS يعمل لكن تعذر إرسال الموقع إلى الخادم: $e'});
       }
@@ -789,6 +847,8 @@ class _BikerPageState extends State<BikerPage>{
     final active=shift!=null&&['active','end_requested'].contains(shift!['status']);
     final photo=(profile?['photo_url']??'').toString();
     final photoOk=photo.startsWith('https://');
+    final driverSpeedKmh=currentPosition==null?null:currentPosition!.speed*3.6;
+    final driverMotion=motionStatusFor(state:trafficState,speedKmh:driverSpeedKmh);
     final mapTiles=mapboxAccessToken.isNotEmpty
       ? 'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}?access_token=$mapboxAccessToken'
       : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -862,7 +922,7 @@ class _BikerPageState extends State<BikerPage>{
               options:MapOptions(initialCenter:LatLng(currentPosition!.latitude,currentPosition!.longitude),initialZoom:16,interactionOptions:const InteractionOptions(flags:InteractiveFlag.all)),
               children:[
                 TileLayer(urlTemplate:mapTiles,userAgentPackageName:'com.track_biker.driver',maxZoom:19),
-                MarkerLayer(markers:[Marker(point:LatLng(currentPosition!.latitude,currentPosition!.longitude),width:66,height:66,child:CircleAvatar(radius:28,backgroundColor:Colors.white,backgroundImage:photoOk?NetworkImage(photo):null,child:photoOk?null:const Icon(Icons.two_wheeler_rounded,color:Color(0xff176b4d),size:30)))]),
+                MarkerLayer(markers:[Marker(point:LatLng(currentPosition!.latitude,currentPosition!.longitude),width:70,height:70,child:Container(padding:const EdgeInsets.all(3),decoration:BoxDecoration(color:Colors.white,shape:BoxShape.circle,border:Border.all(color:driverMotion.color,width:3),boxShadow:const [BoxShadow(color:Color(0x33000000),blurRadius:6)]),child:CircleAvatar(radius:28,backgroundColor:Colors.white,backgroundImage:photoOk?NetworkImage(photo):null,child:photoOk?null:Icon(Icons.two_wheeler_rounded,color:driverMotion.color,size:30))))]),
                 RichAttributionWidget(attributions:[TextSourceAttribution(mapboxAccessToken.isNotEmpty?'© Mapbox © OpenStreetMap':'© OpenStreetMap',onTap:()=>{})]),
               ],
               ),
@@ -870,6 +930,22 @@ class _BikerPageState extends State<BikerPage>{
             ])) else Container(height:170,decoration:BoxDecoration(color:const Color(0xffe5ece8),borderRadius:BorderRadius.circular(20)),child:const Center(child:Text('بانتظار تحديد موقع GPS...'))),
             const SizedBox(height:10),
             Card(color:gpsConnected?const Color(0xffe8f5ec):const Color(0xfffff3e0),child:ListTile(leading:Icon(gpsConnected?Icons.gps_fixed:Icons.gps_off,color:gpsConnected?Colors.green:Colors.deepOrange),title:Text(gpsConnected?'الاتصال بالخادم يعمل':'تحقق من اتصال GPS والخادم'),subtitle:Text(lastGpsSuccess==null?'لم يصل تحديث موقع ناجح بعد':'آخر إرسال ناجح: ${lastGpsSuccess!.toLocal().toString().substring(11,19)}'))),
+            if(currentPosition!=null)Card(
+              color:driverMotion.color.withOpacity(.10),
+              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:BorderSide(color:driverMotion.color.withOpacity(.35))),
+              child:Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:13),child:Row(children:[
+                Container(width:46,height:46,decoration:BoxDecoration(color:driverMotion.color.withOpacity(.16),borderRadius:BorderRadius.circular(14)),child:Icon(driverMotion.icon,color:driverMotion.color,size:27)),
+                const SizedBox(width:12),
+                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Text(driverMotion.label,style:TextStyle(fontWeight:FontWeight.w900,color:driverMotion.color,fontSize:16)),
+                  const Text('تقدير الحركة من GPS؛ الازدحام محتمل بعد بطء مستمر',style:TextStyle(fontSize:11,color:Colors.black54)),
+                ])),
+                Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
+                  Text(driverSpeedKmh==null?'—':driverSpeedKmh.toStringAsFixed(0),style:TextStyle(fontSize:25,fontWeight:FontWeight.w900,color:driverMotion.color)),
+                  const Text('كم/س',style:TextStyle(fontSize:11,color:Colors.black54)),
+                ]),
+              ])),
+            ),
             if(message.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(message,style:const TextStyle(color:Colors.black54))),
             const SizedBox(height:12),
             if(shift!['status']=='awaiting_start')FilledButton(onPressed:start,child:const Text('بدء الشفت والتتبع')),

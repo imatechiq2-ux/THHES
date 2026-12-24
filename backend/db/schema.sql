@@ -73,6 +73,8 @@ CREATE TABLE IF NOT EXISTS live_biker_locations (
   heading numeric(6,2),
   accuracy_m numeric(7,2),
   movement_state text NOT NULL DEFAULT 'moving' CHECK(movement_state IN ('moving','stopped','unknown')),
+  traffic_state text NOT NULL DEFAULT 'unknown' CHECK(traffic_state IN ('moving','stopped','slow','congested','unknown')),
+  slow_since timestamptz,
   recorded_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS live_biker_locations_restaurant_idx ON live_biker_locations(restaurant_id, recorded_at DESC);

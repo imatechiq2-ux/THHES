@@ -297,8 +297,25 @@ app.post("/v1/biker/location",auth,roles("biker"),async(req:any,res)=>{
  if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
  const shift=await pool.query("select s.id,s.restaurant_id,u.full_name from biker_shifts s join users u on u.id=s.biker_user_id where s.biker_user_id=$1 and s.status in ('active','end_requested') order by s.actual_started_at desc limit 1",[req.user.sub]);
  if(!shift.rowCount)return res.status(403).json({error:"no_active_shift"});
- const d=parsed.data;const state=(d.speedKmh??0)<2?"stopped":"moving";
- const q=await pool.query("insert into live_biker_locations(biker_user_id,restaurant_id,shift_id,latitude,longitude,speed_kmh,heading,accuracy_m,movement_state,recorded_at) values($1::uuid,$2::uuid,$3::uuid,$4::numeric,$5::numeric,$6::numeric,$7::numeric,$8::numeric,$9::text,now()) on conflict(biker_user_id) do update set restaurant_id=excluded.restaurant_id,shift_id=excluded.shift_id,latitude=excluded.latitude,longitude=excluded.longitude,speed_kmh=excluded.speed_kmh,heading=excluded.heading,accuracy_m=excluded.accuracy_m,movement_state=excluded.movement_state,recorded_at=now() returning *",[req.user.sub,shift.rows[0].restaurant_id,shift.rows[0].id,d.latitude,d.longitude,d.speedKmh??null,d.heading??null,d.accuracyM??null,state]);
+ const d=parsed.data;
+ const state=d.speedKmh==null?"unknown":d.speedKmh<2.5?"stopped":"moving";
+ const q=await pool.query(`
+  insert into live_biker_locations(biker_user_id,restaurant_id,shift_id,latitude,longitude,speed_kmh,heading,accuracy_m,movement_state,traffic_state,slow_since,recorded_at)
+  values($1::uuid,$2::uuid,$3::uuid,$4::numeric,$5::numeric,$6::numeric,$7::numeric,$8::numeric,$9::text,
+   CASE WHEN $6::numeric IS NULL THEN 'unknown' WHEN $6::numeric < 2.5 THEN 'stopped' WHEN $6::numeric < 12 THEN 'slow' ELSE 'moving' END,
+   CASE WHEN $6::numeric BETWEEN 2.5 AND 12 THEN now() ELSE NULL END,now())
+  on conflict(biker_user_id) do update set
+   restaurant_id=excluded.restaurant_id,shift_id=excluded.shift_id,latitude=excluded.latitude,longitude=excluded.longitude,
+   speed_kmh=excluded.speed_kmh,heading=excluded.heading,accuracy_m=excluded.accuracy_m,movement_state=excluded.movement_state,
+   slow_since=CASE WHEN excluded.speed_kmh BETWEEN 2.5 AND 12 THEN COALESCE(live_biker_locations.slow_since,now()) ELSE NULL END,
+   traffic_state=CASE
+    WHEN excluded.speed_kmh IS NULL THEN 'unknown'
+    WHEN excluded.speed_kmh < 2.5 THEN 'stopped'
+    WHEN excluded.speed_kmh < 12 THEN CASE WHEN COALESCE(live_biker_locations.slow_since,now())<=now()-interval '45 seconds' THEN 'congested' ELSE 'slow' END
+    ELSE 'moving' END,
+   recorded_at=now()
+  returning *`,
+ [req.user.sub,shift.rows[0].restaurant_id,shift.rows[0].id,d.latitude,d.longitude,d.speedKmh??null,d.heading??null,d.accuracyM??null,state]);
  const location={...q.rows[0],biker_name:shift.rows[0].full_name,full_name:shift.rows[0].full_name};
  io.to("restaurant:"+shift.rows[0].restaurant_id).emit("biker:location",location);
  res.json({location});
@@ -535,6 +552,8 @@ async function start(){
  await pool.query(`CREATE TABLE IF NOT EXISTS biker_alerts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_by uuid NOT NULL REFERENCES users(id),type text NOT NULL CHECK(type IN ('delay','slow_speed','stopped','weather','safety','general')),title text NOT NULL,message text NOT NULL,severity text NOT NULL DEFAULT 'warning' CHECK(severity IN ('info','warning','urgent')),created_at timestamptz NOT NULL DEFAULT now(),acknowledged_at timestamptz)`);
  await pool.query("CREATE INDEX IF NOT EXISTS biker_alerts_biker_time_idx ON biker_alerts(biker_user_id,created_at DESC)");
  await pool.query("ALTER TABLE biker_profiles ADD COLUMN IF NOT EXISTS photo_url text");
+ await pool.query("ALTER TABLE live_biker_locations ADD COLUMN IF NOT EXISTS traffic_state text NOT NULL DEFAULT 'unknown' CHECK(traffic_state IN ('moving','stopped','slow','congested','unknown'))");
+ await pool.query("ALTER TABLE live_biker_locations ADD COLUMN IF NOT EXISTS slow_since timestamptz");
  await pool.query(`CREATE TABLE IF NOT EXISTS employee_documents(
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
