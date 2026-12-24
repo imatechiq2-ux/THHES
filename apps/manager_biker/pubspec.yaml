@@ -28,6 +28,7 @@ dependencies:
   audioplayers: ^6.1.0
   flutter_local_notifications: ^19.0.0
   flutter_tts: ^4.2.3
+  flutter_svg: ^2.0.10
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -35,6 +36,9 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.4
 flutter:
   uses-material-design: true
+  assets:
+    - assets/track_biker_icon.svg
+    - assets/track_manager_icon.svg
 
 flutter_launcher_icons:
   android: true
