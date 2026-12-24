@@ -651,6 +651,9 @@ class _ManagerPageState extends State<ManagerPage>{
       final rawLng = location?['longitude'] ?? biker['longitude'];
       return LiveDriver(
         info: _driverForBiker(biker),
+        id: id ?? '',
+        avatarUrl: (location?['photo_url'] ?? biker['photo_url'])?.toString(),
+        heading: ((location?['heading'] ?? biker['heading']) as num?)?.toDouble() ?? 0,
         lat: rawLat is num ? rawLat.toDouble() : double.tryParse(rawLat?.toString() ?? ''),
         lng: rawLng is num ? rawLng.toDouble() : double.tryParse(rawLng?.toString() ?? ''),
       );
@@ -663,19 +666,20 @@ class _ManagerPageState extends State<ManagerPage>{
         for (final driver in drivers)
           if (driver.lat != null && driver.lng != null)
             TrackMapLiveDriver(
-              id: driver.info.phone.isNotEmpty
-                  ? driver.info.phone
-                  : driver.info.name,
+              id: driver.id,
               name: driver.info.name,
               latitude: driver.lat!,
               longitude: driver.lng!,
               status: driver.label,
               speedKmh: driver.info.speed,
               color: driver.color,
+              avatarUrl: driver.avatarUrl,
+              heading: driver.heading,
             ),
       ],
       restaurantLatitude: restaurantLat,
       restaurantLongitude: restaurantLng,
+      onDriverDetails: (driver) => showRouteHistory(driver.id, driver.name),
     );
   }
 
@@ -863,27 +867,29 @@ class _ManagerPageState extends State<ManagerPage>{
   }
   Future<void> decide(String id,bool approve)async{try{await api.request('POST','/v1/restaurant/shift-end-requests/$id/decision',body:{'decision':approve?'approve':'reject'});await load();}catch(e){setState(()=>error=e.toString());}}
   Future<void> showRouteHistory(String id,String name)async{
-    DateTime to=DateTime.now(),from=to.subtract(const Duration(hours:1));
-    List<Map<String,dynamic>> points=[];double distance=0;int stops=0;bool busy=false;String? problem;String rangeLabel='آخر ساعة';
+    DateTime to=DateTime.now();
+    final baghdadToday=baghdadNow();
+    DateTime from=DateTime(baghdadToday.year,baghdadToday.month,baghdadToday.day);
+    List<Map<String,dynamic>> points=[];List<Map<String,dynamic>> stopDetails=[];List<Map<String,dynamic>> gpsOffEvents=[];double distance=0;int stops=0;bool busy=false;String? problem;String rangeLabel='اليوم';
     Future<void> fetch(StateSetter refresh)async{
       refresh(()=>{busy=true,problem=null});
       try{
         final uri='/v1/restaurant/bikers/$id/route-history?from=${Uri.encodeQueryComponent(from.toUtc().toIso8601String())}&to=${Uri.encodeQueryComponent(to.toUtc().toIso8601String())}';
         final d=await api.request('GET',uri);
-        refresh(()=>{points=List<Map<String,dynamic>>.from(d['points']??[]),distance=(d['distanceKm'] as num?)?.toDouble()??0,stops=(d['stops'] as num?)?.toInt()??0,busy=false});
+        refresh(()=>{points=List<Map<String,dynamic>>.from(d['points']??[]),stopDetails=List<Map<String,dynamic>>.from(d['stopDetails']??[]),gpsOffEvents=List<Map<String,dynamic>>.from(d['gpsOffEvents']??[]),distance=(d['distanceKm'] as num?)?.toDouble()??0,stops=(d['stops'] as num?)?.toInt()??0,busy=false});
       }catch(e){refresh(()=>{problem=e.toString(),busy=false});}
     }
     await showDialog<void>(context:context,builder:(dialogContext)=>StatefulBuilder(builder:(ctx,refresh){
       final valid=points.where((p)=>p['latitude']!=null&&p['longitude']!=null).toList();
       final coords=valid.map((p)=>LatLng(double.parse(p['latitude'].toString()),double.parse(p['longitude'].toString()))).toList();
       final center=coords.isEmpty?const LatLng(33.3152,44.3661):coords[coords.length~/2];
-      final tiles=mapboxAccessToken.isNotEmpty?'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}?access_token=$mapboxAccessToken':'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
       Widget chip(String label,Duration duration){final active=rangeLabel==label;return Padding(padding:const EdgeInsets.only(left:5),child:ChoiceChip(label:Text(label),selected:active,onSelected:(_){to=DateTime.now();from=to.subtract(duration);rangeLabel=label;fetch(refresh);}));}
+      Widget todayChip()=>Padding(padding:const EdgeInsets.only(left:5),child:ChoiceChip(label:const Text('اليوم'),selected:rangeLabel=='اليوم',onSelected:(_){final n=baghdadNow();from=DateTime(n.year,n.month,n.day);to=DateTime.now();rangeLabel='اليوم';fetch(refresh);}));
       return AlertDialog(
         title:Text('سجل تحركات $name',style:const TextStyle(fontWeight:FontWeight.w900)),
         content:SizedBox(width:520,height:570,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
-            chip('آخر ساعة',const Duration(hours:1)),chip('آخر ساعتين',const Duration(hours:2)),
+            todayChip(),chip('آخر ساعة',const Duration(hours:1)),chip('آخر ساعتين',const Duration(hours:2)),
             chip('أمس',const Duration(hours:24)),chip('آخر أسبوع',const Duration(days:7)),
             ActionChip(avatar:const Icon(Icons.calendar_month,size:18),label:const Text('تاريخ محدد'),onPressed:()async{
               final selected=await showDatePicker(context:ctx,initialDate:DateTime.now().subtract(const Duration(days:1)),firstDate:DateTime(2020),lastDate:DateTime.now());
@@ -891,17 +897,7 @@ class _ManagerPageState extends State<ManagerPage>{
             }),
           ])),
           const SizedBox(height:8),
-          Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(16),child:busy?const Center(child:CircularProgressIndicator()):problem!=null?Center(child:Text(problem!,textAlign:TextAlign.center)):coords.isEmpty?const Center(child:Text('لا توجد بيانات حركة محفوظة لهذه الفترة.')):FlutterMap(
-            options:MapOptions(initialCenter:center,initialZoom:13),
-            children:[
-              TileLayer(urlTemplate:tiles,userAgentPackageName:'com.track.biker'),
-              if(coords.length>1)PolylineLayer(polylines:[Polyline(points:coords,color:const Color(0xff1769c2),strokeWidth:5)]),
-              MarkerLayer(markers:[
-                if(coords.isNotEmpty)Marker(point:coords.first,width:38,height:38,child:const Icon(Icons.play_circle_fill,color:Colors.green,size:34)),
-                if(coords.length>1)Marker(point:coords.last,width:38,height:38,child:const Icon(Icons.flag_circle,color:Colors.red,size:34)),
-              ]),
-            ],
-          ))),
+          Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(16),child:busy?const Center(child:CircularProgressIndicator()):problem!=null?Center(child:Text(problem!,textAlign:TextAlign.center)):coords.isEmpty?const Center(child:Text('لا توجد بيانات حركة محفوظة لهذه الفترة.')):TrackMapsRouteHistoryMap(points:coords))),
           const SizedBox(height:10),
           Row(children:[
             Expanded(child:_historyMetric('المسافة', '${distance.toStringAsFixed(2)} كم',Icons.route)),
@@ -909,6 +905,9 @@ class _ManagerPageState extends State<ManagerPage>{
             const SizedBox(width:6),Expanded(child:_historyMetric('النقاط', '${points.length}',Icons.location_on_outlined)),
           ]),
           const SizedBox(height:6),
+          ExpansionTile(title:Text('التسلسل الزمني للمواقع (${points.length})'),children:points.reversed.take(30).map((p)=>ListTile(dense:true,leading:const Icon(Icons.location_on_outlined,size:18),title:Text('${p['latitude']}, ${p['longitude']}'),subtitle:Text(p['recorded_at']?.toString()??''))).toList()),
+          ExpansionTile(title:Text('أماكن وأوقات التوقف (${stopDetails.length})'),children:stopDetails.map((p)=>ListTile(dense:true,leading:const Icon(Icons.pause_circle_outline),title:Text('${p['latitude']}, ${p['longitude']}'),subtitle:Text('${p['startedAt']} — ${p['endedAt']} · ${p['durationMinutes']} دقيقة'))).toList()),
+          ExpansionTile(title:Text('سجل إيقاف GPS (${gpsOffEvents.length})'),children:gpsOffEvents.map((p)=>ListTile(dense:true,leading:const Icon(Icons.gps_off,color:Colors.red),title:Text(p['title']?.toString()??'تم إيقاف GPS'),subtitle:Text('${p['detectedAt']} · ${p['latitude']??'آخر موقع غير متاح'}, ${p['longitude']??''}'))).toList()),
           Text('الفترة: ${from.toLocal().toString().substring(0,16)} إلى ${to.toLocal().toString().substring(0,16)}',style:const TextStyle(fontSize:11,color:Colors.black54)),
         ])),
         actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))],
@@ -1199,9 +1198,6 @@ class _BikerPageState extends State<BikerPage>{
     final photoOk=photo.startsWith('https://');
     final driverSpeedKmh=currentPosition==null?null:currentPosition!.speed*3.6;
     final driverMotion=motionStatusFor(state:trafficState,speedKmh:driverSpeedKmh);
-    final mapTiles=mapboxAccessToken.isNotEmpty
-      ? 'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}?access_token=$mapboxAccessToken'
-      : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
     return Scaffold(
       backgroundColor:const Color(0xfffff8f3),
       drawer:buildPreferencesDrawer(context),
@@ -1275,18 +1271,7 @@ class _BikerPageState extends State<BikerPage>{
               const Text('موقعي المباشر',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
               TextButton.icon(onPressed:beginGps,icon:const Icon(Icons.my_location),label:const Text('تحديث GPS')),
             ]),
-            if(currentPosition!=null)Container(height:270,clipBehavior:Clip.antiAlias,decoration:BoxDecoration(borderRadius:BorderRadius.circular(20)),child:Stack(children:[
-              FlutterMap(
-              mapController:mapController,
-              options:MapOptions(initialCenter:LatLng(currentPosition!.latitude,currentPosition!.longitude),initialZoom:16,interactionOptions:const InteractionOptions(flags:InteractiveFlag.all)),
-              children:[
-                TileLayer(urlTemplate:mapTiles,userAgentPackageName:'com.track_biker.driver',maxZoom:19),
-                MarkerLayer(markers:[Marker(point:LatLng(currentPosition!.latitude,currentPosition!.longitude),width:70,height:70,child:Container(padding:const EdgeInsets.all(3),decoration:BoxDecoration(color:Colors.white,shape:BoxShape.circle,border:Border.all(color:driverMotion.color,width:3),boxShadow:const [BoxShadow(color:Color(0x33000000),blurRadius:6)]),child:CircleAvatar(radius:28,backgroundColor:Colors.white,backgroundImage:photoOk?NetworkImage(photo):null,child:photoOk?null:Icon(Icons.two_wheeler_rounded,color:driverMotion.color,size:30))))]),
-                RichAttributionWidget(attributions:[TextSourceAttribution(mapboxAccessToken.isNotEmpty?'© Mapbox © OpenStreetMap':'© OpenStreetMap',onTap:()=>{})]),
-              ],
-              ),
-              Positioned(right:10,bottom:10,child:FloatingActionButton.small(heroTag:'biker-map-center',onPressed:()=>mapController.move(LatLng(currentPosition!.latitude,currentPosition!.longitude),16),tooltip:'العودة إلى موقعي',child:const Icon(Icons.my_location_rounded))),
-            ])) else Container(height:170,decoration:BoxDecoration(color:const Color(0xffe5ece8),borderRadius:BorderRadius.circular(20)),child:const Center(child:Text('بانتظار تحديد موقع GPS...'))),
+            if(currentPosition!=null)Container(height:270,clipBehavior:Clip.antiAlias,decoration:BoxDecoration(borderRadius:BorderRadius.circular(20)),child:TrackMapsLiveMap(drivers:[TrackMapLiveDriver(id:'self',name:(profile?['full_name']??api.user?['full_name']??'السائق').toString(),latitude:currentPosition!.latitude,longitude:currentPosition!.longitude,status:driverMotion.label,speedKmh:driverSpeedKmh??0,heading:currentPosition!.heading,color:driverMotion.color,avatarUrl:photoOk?photo:null)])) else Container(height:170,decoration:BoxDecoration(color:const Color(0xffe5ece8),borderRadius:BorderRadius.circular(20)),child:const Center(child:Text('بانتظار تحديد موقع GPS...'))),
             const SizedBox(height:10),
             Card(color:gpsConnected?const Color(0xffe8f5ec):const Color(0xfffff3e0),child:ListTile(leading:Icon(gpsConnected?Icons.gps_fixed:Icons.gps_off,color:gpsConnected?Colors.green:Colors.deepOrange),title:Text(gpsConnected?'الاتصال بالخادم يعمل':'تحقق من اتصال GPS والخادم'),subtitle:Text(lastGpsSuccess==null?'لم يصل تحديث موقع ناجح بعد':'آخر إرسال ناجح: ${lastGpsSuccess!.toLocal().toString().substring(11,19)}'))),
             if(currentPosition!=null)Card(
