@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: track-manager-biker-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   backend-check:
