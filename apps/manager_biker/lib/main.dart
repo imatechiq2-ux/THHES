@@ -26,6 +26,8 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'driver_navigation_page.dart';
 import 'track_maps_prototype_page.dart';
+import 'track_manager_updates.dart';
+import 'dashboard_page.dart';
 
 final baghdad = tz.getLocation('Asia/Baghdad');
 DateTime baghdadNow() => tz.TZDateTime.now(baghdad);
@@ -39,90 +41,6 @@ final ValueNotifier<ThemeMode> appThemeMode=ValueNotifier(ThemeMode.light);
 final ValueNotifier<Locale> appLocale=ValueNotifier(const Locale('ar'));
 bool get isEnglish=>appLocale.value.languageCode=='en';
 
-
-enum DriverStatus { online, gpsOff, offline, offShift }
-
-class Driver {
-  final String name, phone;
-  final DateTime? lastUpdate;
-  final bool gpsEnabled, onShift;
-  final double speed;
-
-  const Driver({
-    required this.name,
-    required this.phone,
-    required this.lastUpdate,
-    required this.gpsEnabled,
-    required this.onShift,
-    this.speed = 0,
-  });
-
-  factory Driver.fromServer({
-    required Map<String, dynamic> biker,
-    Map<String, dynamic>? location,
-    required bool onShift,
-    required bool gpsEnabled,
-  }) {
-    final rawTime = location?['recorded_at']?.toString();
-    return Driver(
-      name: (biker['full_name'] ?? biker['name'] ?? 'سائق').toString(),
-      phone: (biker['phone'] ?? biker['phone_number'] ?? biker['mobile'] ?? '').toString(),
-      lastUpdate: rawTime == null || rawTime.isEmpty ? null : DateTime.parse(rawTime),
-      gpsEnabled: gpsEnabled,
-      onShift: onShift,
-      speed: readSpeedKmh(location?['speed_kmh'] ?? location?['speedKmh']) ?? 0,
-    );
-  }
-
-  DriverStatus get status {
-    if (!onShift) return DriverStatus.offShift;
-    final last = lastUpdate;
-    if (last == null || DateTime.now().difference(last.toLocal()) > const Duration(minutes: 2)) {
-      return DriverStatus.offline;
-    }
-    return gpsEnabled ? DriverStatus.online : DriverStatus.gpsOff;
-  }
-}
-
-int connectedCount(List<Driver> drivers) =>
-    drivers.where((driver) => driver.status == DriverStatus.online).length;
-
-enum AlertType { connection, message }
-
-class AppAlert {
-  final String driverName, text;
-  final AlertType type;
-  final DateTime time;
-  final bool read;
-
-  const AppAlert({
-    required this.driverName,
-    required this.text,
-    required this.type,
-    required this.time,
-    this.read = false,
-  });
-
-  factory AppAlert.fromServer(Map<String, dynamic> data, {required bool connection}) {
-    final rawTime = (data['detected_at'] ?? data['created_at'] ?? data['updated_at'])?.toString();
-    return AppAlert(
-      driverName: (data['biker_name'] ?? data['full_name'] ?? data['driver_name'] ?? 'سائق').toString(),
-      text: (data['message'] ?? data['body'] ?? data['title'] ?? 'تنبيه').toString(),
-      type: connection ? AlertType.connection : AlertType.message,
-      time: rawTime == null || rawTime.isEmpty ? DateTime.now() : DateTime.parse(rawTime),
-      read: data['acknowledged_at'] != null || data['read_at'] != null,
-    );
-  }
-
-  Map<String, dynamic> toMap() => {
-    'biker_name': driverName,
-    'message': text,
-    'title': text,
-    'state': type == AlertType.connection ? 'connection' : 'message',
-    'detected_at': time.toIso8601String(),
-    'read': read,
-  };
-}
 
 String _driverTimeAgo(DateTime time) {
   final elapsed = DateTime.now().difference(time.toLocal());
@@ -690,8 +608,135 @@ class _ManagerPageState extends State<ManagerPage>{
   }
 
   final MapController mapController=MapController();
+  final GlobalKey<ManagerShellState> shellKey = GlobalKey<ManagerShellState>();
+  double? restaurantLat, restaurantLng;
+  String _lastMapFitKey = '';
   List<Map<String,dynamic>> locations=[];List<Map<String,dynamic>> requests=[];List<Map<String,dynamic>> bikers=[];List<Map<String,dynamic>> shifts=[];List<Map<String,dynamic>> alerts=[];List<Map<String,dynamic>> connectivityAlerts=[];List<Map<String,dynamic>> reports=[];Timer? timer;io.Socket? socket;String? error;
-  @override void initState(){super.initState();load();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:location',(data){if(data is Map){final incoming=Map<String,dynamic>.from(data);Map<String,dynamic>? biker;for(final item in bikers){if(item['id']==incoming['biker_user_id']){biker=item;break;}}final name=(incoming['biker_name']??incoming['full_name']??biker?['full_name']??'سائق').toString();incoming['biker_name']=name.isEmpty?'سائق':name;incoming['photo_url']??=biker?['photo_url'];if(mounted)setState(()=>locations=[...locations.where((x)=>x['biker_user_id']!=incoming['biker_user_id']),incoming]);}else{load();}});socket!.on('shift:end_request',(_)=>load());timer=Timer.periodic(const Duration(seconds:15),(_)=>load());}
+  @override void initState(){super.initState();load();loadRestaurantLocation();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:location',(data){if(data is Map){final incoming=Map<String,dynamic>.from(data);Map<String,dynamic>? biker;for(final item in bikers){if(item['id']==incoming['biker_user_id']){biker=item;break;}}final name=(incoming['biker_name']??incoming['full_name']??biker?['full_name']??'سائق').toString();incoming['biker_name']=name.isEmpty?'سائق':name;incoming['photo_url']??=biker?['photo_url'];if(mounted)setState(()=>locations=[...locations.where((x)=>x['biker_user_id']!=incoming['biker_user_id']),incoming]);}else{load();}});socket!.on('shift:end_request',(_)=>load());timer=Timer.periodic(const Duration(seconds:15),(_)=>load());}
+  Future<void> loadRestaurantLocation() async {
+    try {
+      // Existing restaurant weather endpoint returns the restaurant's saved coordinates.
+      final result = await api.request('GET', '/v1/restaurant/weather');
+      final lat = result['latitude'];
+      final lng = result['longitude'];
+      if (mounted && lat != null && lng != null) {
+        setState(() {
+          restaurantLat = (lat as num).toDouble();
+          restaurantLng = (lng as num).toDouble();
+          _lastMapFitKey = '';
+        });
+      }
+    } catch (_) {
+      // The API returns 409 when the restaurant has no saved location.
+      // Keep the dashboard usable without inventing a restaurant marker.
+    }
+  }
+
+  List<LiveDriver> get liveDrivers {
+    final result = <LiveDriver>[];
+    for (final location in locations) {
+      final id = location['biker_user_id']?.toString();
+      Map<String, dynamic>? biker;
+      for (final candidate in bikers) {
+        if (candidate['id']?.toString() == id) {
+          biker = candidate;
+          break;
+        }
+      }
+      final rawLat = location['latitude'];
+      final rawLng = location['longitude'];
+      if (biker == null || rawLat == null || rawLng == null) continue;
+      result.add(LiveDriver(
+        info: _driverForBiker(biker),
+        lat: (rawLat as num).toDouble(),
+        lng: (rawLng as num).toDouble(),
+      ));
+    }
+    return result;
+  }
+
+  Widget _managerMap(List<LiveDriver> drivers) {
+    final coordinates = <LatLng>[
+      for (final driver in drivers) LatLng(driver.lat, driver.lng),
+      if (restaurantLat != null && restaurantLng != null)
+        LatLng(restaurantLat!, restaurantLng!),
+    ];
+    final fitKey = coordinates.map((p) => '${p.latitude.toStringAsFixed(5)},${p.longitude.toStringAsFixed(5)}').join('|');
+    if (fitKey.isNotEmpty && fitKey != _lastMapFitKey) {
+      _lastMapFitKey = fitKey;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || coordinates.isEmpty) return;
+        if (coordinates.length == 1) {
+          mapController.move(coordinates.first, 16);
+        } else {
+          mapController.fitCamera(CameraFit.coordinates(
+            coordinates: coordinates,
+            padding: const EdgeInsets.all(48),
+            maxZoom: 16,
+          ));
+        }
+      });
+    }
+    final fallback = restaurantLat != null && restaurantLng != null
+        ? LatLng(restaurantLat!, restaurantLng!)
+        : const LatLng(33.3152, 44.3661);
+    return FlutterMap(
+      mapController: mapController,
+      options: MapOptions(
+        initialCenter: coordinates.isNotEmpty ? coordinates.first : fallback,
+        initialZoom: 15,
+        interactionOptions: const InteractionOptions(flags: InteractiveFlag.all),
+      ),
+      children: [
+        TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'com.track_biker.manager', maxZoom: 19),
+        MarkerLayer(markers: [
+          for (final driver in drivers)
+            Marker(
+              point: LatLng(driver.lat, driver.lng),
+              width: 130,
+              height: 82,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: driver.color, width: 3),
+                    boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 5)],
+                  ),
+                  child: Icon(Icons.delivery_dining_rounded, color: driver.color, size: 24),
+                ),
+                const SizedBox(height: 3),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
+                  child: Text(driver.info.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
+                ),
+              ]),
+            ),
+          if (restaurantLat != null && restaurantLng != null)
+            Marker(
+              point: LatLng(restaurantLat!, restaurantLng!),
+              width: 120,
+              height: 76,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.store_mall_directory_rounded, color: Color(0xff1769c2), size: 34),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
+                  child: const Text('المطعم', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900)),
+                ),
+              ]),
+            ),
+        ]),
+        RichAttributionWidget(attributions: [
+          TextSourceAttribution(mapboxAccessToken.isNotEmpty ? '© Mapbox © OpenStreetMap' : '© OpenStreetMap', onTap: () {}),
+        ]),
+      ],
+    );
+  }
+
   Future<void> load()async{try{final a=await api.request('GET','/v1/restaurant/live-locations');final b=await api.request('GET','/v1/restaurant/shift-end-requests');final c=await api.request('GET','/v1/restaurant/bikers');final d=await api.request('GET','/v1/restaurant/shifts');final e=await api.request('GET','/v1/restaurant/alerts');final f=await api.request('GET','/v1/restaurant/reports/shifts');final g=await api.request('GET','/v1/restaurant/connectivity-alerts');if(mounted)setState(()=>{connectivityAlerts=List<Map<String,dynamic>>.from(g['alerts']),locations=List<Map<String,dynamic>>.from(a['locations']).map((loc){Map<String,dynamic>? matched;for(final candidate in List<Map<String,dynamic>>.from(c['bikers'])){if(candidate['id']==loc['biker_user_id']){matched=candidate;break;}}return {...loc,'photo_url':loc['photo_url']??matched?['photo_url']};}).toList(),requests=List<Map<String,dynamic>>.from(b['requests']),bikers=List<Map<String,dynamic>>.from(c['bikers']),shifts=List<Map<String,dynamic>>.from(d['shifts']),alerts=List<Map<String,dynamic>>.from(e['alerts']),reports=List<Map<String,dynamic>>.from(f['reports']),error=null});}catch(e){if(mounted)setState(()=>error=e.toString());}}
 
   Future<void> startChat(Map<String,dynamic> biker)async{
@@ -931,7 +976,151 @@ class _ManagerPageState extends State<ManagerPage>{
   Widget _historyMetric(String label,String value,IconData icon)=>Container(padding:const EdgeInsets.all(9),decoration:BoxDecoration(color:const Color(0xffedf4fc),borderRadius:BorderRadius.circular(12)),child:Column(children:[Icon(icon,color:const Color(0xff1769c2)),Text(value,style:const TextStyle(fontWeight:FontWeight.w900)),Text(label,style:const TextStyle(fontSize:11))]));
   Future<void> showActivity(String id,String name)async{try{final d=await api.request('GET','/v1/restaurant/bikers/$id/activity');final rows=List<Map<String,dynamic>>.from(d['activity']);if(!mounted)return;showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text('سجل نشاط $name'),content:SizedBox(width:360,child:rows.isEmpty?const Text('لا يوجد نشاط مسجل بعد.'):ListView(shrinkWrap:true,children:rows.map((a)=>ListTile(dense:true,title:Text(a['event_type'].toString()),subtitle:Text(a['created_at'].toString()))).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))]));}catch(e){if(mounted)setState(()=>error=e.toString());}}
   @override void dispose(){timer?.cancel();socket?.dispose();super.dispose();}
-  @override Widget build(BuildContext context){
+  @override
+  Widget build(BuildContext context) {
+    final drivers = liveDrivers;
+    final managerAlerts = [
+      ...connectivityAlerts.map((a) => AppAlert.fromServer(a, connection: true)),
+      ...alerts.map((a) => AppAlert.fromServer(a, connection: false)),
+    ];
+    final mapTiles = mapboxAccessToken.isNotEmpty
+        ? 'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}?access_token=$mapboxAccessToken'
+        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+
+    return ManagerShell(
+      key: shellKey,
+      drawer: buildPreferencesDrawer(context),
+      actions: [
+        IconButton(
+          onPressed: () => showNotificationsDialog(
+            context,
+            managerAlerts.map((a) => a.toMap()).toList(),
+            title: 'إشعارات المطعم',
+          ),
+          tooltip: 'الإشعارات',
+          icon: Stack(clipBehavior: Clip.none, children: [
+            const Icon(Icons.notifications_none_rounded),
+            if (managerAlerts.isNotEmpty)
+              Positioned(right: -4, top: -4, child: Container(
+                width: 9, height: 9,
+                decoration: const BoxDecoration(color: Color(0xfff47721), shape: BoxShape.circle),
+              )),
+          ]),
+        ),
+        IconButton(onPressed: load, tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh)),
+        PopupMenuButton<String>(
+          tooltip: 'إجراءات الإدارة',
+          onSelected: (value) {
+            if (value == 'weather') checkWeather();
+            if (value == 'biker') addBiker();
+            if (value == 'shift') addShift();
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'weather', child: Text('الطقس')),
+            PopupMenuItem(value: 'biker', child: Text('إضافة سائق')),
+            PopupMenuItem(value: 'shift', child: Text('جدولة شفت')),
+          ],
+        ),
+      ],
+      pages: [
+        DashboardPage(
+          drivers: drivers,
+          restaurantLat: restaurantLat,
+          restaurantLng: restaurantLng,
+          endShiftRequests: requests.length,
+          shifts: shifts.length,
+          mapBuilder: _managerMap,
+          onRefresh: load,
+          onSendAlert: (driver, message) {
+            final biker = bikers.cast<Map<String, dynamic>?>().firstWhere(
+              (b) => b?['phone']?.toString() == driver.info.phone ||
+                  b?['phone_number']?.toString() == driver.info.phone ||
+                  b?['mobile']?.toString() == driver.info.phone,
+              orElse: () => null,
+            );
+            if (biker != null) sendQuickAlert(biker, message);
+          },
+          onHistory: (driver) {
+            final biker = bikers.cast<Map<String, dynamic>?>().firstWhere(
+              (b) => b?['phone']?.toString() == driver.info.phone ||
+                  b?['phone_number']?.toString() == driver.info.phone ||
+                  b?['mobile']?.toString() == driver.info.phone,
+              orElse: () => null,
+            );
+            if (biker != null) showRouteHistory(biker['id'].toString(), driver.info.name);
+          },
+          onEndShiftRequests: () => shellKey.currentState?.goToPage(2),
+          onShifts: () => shellKey.currentState?.goToPage(2),
+          onOpenTrackMaps: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const TrackMapsPrototypePage()),
+          ),
+        ),
+        AlertsPage(alerts: managerAlerts),
+        _ManagerShiftsPage(
+          shifts: shifts,
+          requests: requests,
+          onDecision: decide,
+        ),
+        const ChatInboxPage(),
+      ],
+    );
+  }
+}
+
+class _ManagerShiftsPage extends StatelessWidget {
+  final List<Map<String, dynamic>> shifts;
+  final List<Map<String, dynamic>> requests;
+  final Future<void> Function(String id, bool approve) onDecision;
+  const _ManagerShiftsPage({
+    required this.shifts,
+    required this.requests,
+    required this.onDecision,
+  });
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.all(12),
+    children: [
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        const Text('جدول الشفتات', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+        Text('${shifts.length} شفت'),
+      ]),
+      if (shifts.isEmpty) const Card(child: Padding(
+        padding: EdgeInsets.all(16), child: Text('لا توجد شفتات مجدولة حالياً.'),
+      )),
+      ...shifts.map((shift) => Card(child: ListTile(
+        leading: const Icon(Icons.event_available, color: Color(0xff1769c2)),
+        title: Text((shift['biker_name'] ?? 'سائق').toString()),
+        subtitle: Text('${baghdadDisplay(shift['scheduled_start'].toString())} — ${baghdadDisplay(shift['scheduled_end'].toString())}'),
+        trailing: Text((shift['status'] ?? '').toString()),
+      ))),
+      const SizedBox(height: 18),
+      Text('طلبات إنهاء الشفت (${requests.length})',
+        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+      if (requests.isEmpty) const Card(child: Padding(
+        padding: EdgeInsets.all(16), child: Text('لا توجد طلبات معلّقة.'),
+      )),
+      ...requests.map((request) => Card(child: ListTile(
+        title: Text((request['biker_name'] ?? 'سائق').toString()),
+        subtitle: Text((request['biker_note'] ?? 'طلب إنهاء الشفت').toString()),
+        trailing: Wrap(children: [
+          IconButton(
+            tooltip: 'موافقة',
+            onPressed: () => onDecision(request['id'].toString(), true),
+            icon: const Icon(Icons.check_circle, color: Colors.green),
+          ),
+          IconButton(
+            tooltip: 'رفض',
+            onPressed: () => onDecision(request['id'].toString(), false),
+            icon: const Icon(Icons.cancel, color: Colors.red),
+          ),
+        ]),
+      ))),
+    ],
+  );
+}
+
     final points=locations.where((x)=>x['latitude']!=null&&x['longitude']!=null).toList();
     final center=points.isNotEmpty
       ? LatLng(double.parse(points.first['latitude'].toString()),double.parse(points.first['longitude'].toString()))
