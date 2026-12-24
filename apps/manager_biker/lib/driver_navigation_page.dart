@@ -1,0 +1,230 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+
+class DriverNavigationPage extends StatefulWidget {
+  final String mapboxToken;
+  const DriverNavigationPage({super.key, required this.mapboxToken});
+  @override
+  State<DriverNavigationPage> createState() => _DriverNavigationPageState();
+}
+
+class _DriverNavigationPageState extends State<DriverNavigationPage> {
+  final MapController map = MapController();
+  final TextEditingController search = TextEditingController();
+  final FlutterTts tts = FlutterTts();
+  StreamSubscription<Position>? gps;
+  Position? current;
+  Map<String, dynamic>? destination;
+  List<LatLng> route = [];
+  List<Map<String, dynamic>> steps = [];
+  double? distanceMeters, durationSeconds;
+  int nextStep = 0;
+  bool busy = false, navigating = false, locating = true;
+  DateTime? lastReroute;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    _startLocation();
+    tts.setLanguage('ar');
+    tts.setSpeechRate(.48);
+  }
+
+  Future<void> _startLocation() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        throw Exception('فعّل خدمة الموقع GPS أولاً.');
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+        throw Exception('اسمح للتطبيق بالوصول إلى الموقع لاستخدام الملاحة.');
+      }
+      final first = await Geolocator.getCurrentPosition();
+      if (!mounted) return;
+      setState(() { current = first; locating = false; });
+      map.move(LatLng(first.latitude, first.longitude), 15);
+      gps = Geolocator.getPositionStream(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 5))
+          .listen((p) { current = p; _guide(p); _checkReroute(p); if (mounted) setState(() {}); });
+    } catch (e) {
+      if (mounted) setState(() { error = e.toString(); locating = false; });
+    }
+  }
+
+  Future<void> _search() async {
+    final q = search.text.trim();
+    if (q.isEmpty) return;
+    if (widget.mapboxToken.isEmpty) { setState(() => error = 'مفتاح الخرائط غير مضبوط.'); return; }
+    setState(() { busy = true; error = null; });
+    try {
+      final uri = Uri.https('api.mapbox.com', '/geocoding/v5/mapbox.places/' + Uri.encodeComponent(q) + '.json', {
+        'access_token': widget.mapboxToken, 'language': 'ar', 'country': 'IQ', 'limit': '8', 'autocomplete': 'true'
+      });
+      final response = await http.get(uri).timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) throw Exception('تعذر البحث عن المكان.');
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final features = List<Map<String, dynamic>>.from(data['features'] ?? []);
+      if (!mounted) return;
+      if (features.isEmpty) { setState(() => error = 'لم نعثر على نتائج. جرّب كتابة اسم أو عنوان أوضح.'); return; }
+      final chosen = await showModalBottomSheet<Map<String, dynamic>>(
+        context: context, isScrollControlled: true,
+        builder: (ctx) => SafeArea(child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(16), children: [
+          const Text('اختر وجهتك', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+          ...features.map((f) {
+            final center = List<num>.from(f['center'] ?? [0, 0]);
+            return ListTile(
+              leading: const Icon(Icons.place_outlined),
+              title: Text((f['text_ar'] ?? f['text'] ?? 'مكان').toString()),
+              subtitle: Text((f['place_name_ar'] ?? f['place_name'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
+              onTap: () => Navigator.pop(ctx, {
+                'name': (f['place_name_ar'] ?? f['place_name'] ?? f['text'] ?? 'الوجهة').toString(),
+                'point': LatLng(center[1].toDouble(), center[0].toDouble())
+              }),
+            );
+          }),
+        ])),
+      );
+      if (chosen != null) { destination = chosen; await _buildRoute(); }
+    } catch (e) {
+      if (mounted) setState(() => error = 'تعذر البحث: ' + e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _buildRoute({bool announce = true}) async {
+    if (current == null || destination == null) return;
+    setState(() => busy = true);
+    try {
+      final p = destination!['point'] as LatLng;
+      final start = current!.longitude.toString() + ',' + current!.latitude.toString();
+      final end = p.longitude.toString() + ',' + p.latitude.toString();
+      final uri = Uri.https('api.mapbox.com', '/directions/v5/mapbox/driving/' + start + ';' + end, {
+        'access_token': widget.mapboxToken, 'geometries': 'geojson', 'overview': 'full',
+        'steps': 'true', 'voice_instructions': 'true', 'language': 'ar', 'alternatives': 'false'
+      });
+      final response = await http.get(uri).timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200) throw Exception('خدمة المسارات غير متاحة حالياً.');
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final routes = List<Map<String, dynamic>>.from(data['routes'] ?? []);
+      if (routes.isEmpty) throw Exception('لا يوجد مسار قيادة متاح لهذه الوجهة.');
+      final r = routes.first;
+      final geometry = Map<String, dynamic>.from(r['geometry']);
+      final coords = List<List<dynamic>>.from(geometry['coordinates'] ?? []);
+      final points = coords.map((c) => LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble())).toList();
+      final legs = List<Map<String, dynamic>>.from(r['legs'] ?? []);
+      final routeSteps = legs.isEmpty ? <Map<String, dynamic>>[] : List<Map<String, dynamic>>.from(legs.first['steps'] ?? []);
+      if (!mounted) return;
+      setState(() {
+        route = points; steps = routeSteps; distanceMeters = (r['distance'] as num).toDouble();
+        durationSeconds = (r['duration'] as num).toDouble(); nextStep = 0; navigating = true; error = null;
+      });
+      if (points.isNotEmpty) map.fitCamera(CameraFit.coordinates(coordinates: points, padding: const EdgeInsets.all(48), maxZoom: 16));
+      if (announce) await tts.speak('تم تحديد المسار إلى ' + destination!['name'].toString() + '. اتبع الطريق بحذر.');
+    } catch (e) {
+      if (mounted) setState(() => error = 'تعذر إعداد المسار: ' + e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _guide(Position p) async {
+    if (!navigating || nextStep >= steps.length) return;
+    final maneuver = Map<String, dynamic>.from(steps[nextStep]['maneuver'] ?? {});
+    final loc = List<num>.from(maneuver['location'] ?? []);
+    if (loc.length < 2) return;
+    final meters = Geolocator.distanceBetween(p.latitude, p.longitude, loc[1].toDouble(), loc[0].toDouble());
+    if (meters < 65) {
+      final voices = List<Map<String, dynamic>>.from(steps[nextStep]['voiceInstructions'] ?? []);
+      final instruction = voices.isNotEmpty
+          ? (voices.first['announcement'] ?? 'تابع الطريق').toString()
+          : (maneuver['instruction'] ?? 'تابع الطريق').toString();
+      nextStep++;
+      await tts.speak(instruction);
+    }
+  }
+
+  Future<void> _checkReroute(Position p) async {
+    if (!navigating || route.isEmpty || busy) return;
+    final now = DateTime.now();
+    if (lastReroute != null && now.difference(lastReroute!).inSeconds < 20) return;
+    var nearest = double.infinity;
+    for (final point in route) {
+      final d = Geolocator.distanceBetween(p.latitude, p.longitude, point.latitude, point.longitude);
+      if (d < nearest) nearest = d;
+    }
+    if (nearest > 100) { lastReroute = now; await _buildRoute(); }
+  }
+
+  Future<void> _stop() async {
+    await tts.stop();
+    if (mounted) setState(() {
+      navigating = false; route = []; steps = []; destination = null;
+      distanceMeters = null; durationSeconds = null; nextStep = 0;
+    });
+  }
+
+  @override
+  void dispose() {
+    gps?.cancel(); search.dispose(); tts.stop(); super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final center = current == null ? const LatLng(33.3152, 44.3661) : LatLng(current!.latitude, current!.longitude);
+    final tiles = widget.mapboxToken.isNotEmpty
+        ? 'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}?access_token=' + widget.mapboxToken
+        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    return Scaffold(
+      appBar: AppBar(title: const Text('الملاحة الشخصية'), actions: [
+        if (navigating) IconButton(onPressed: _stop, tooltip: 'إيقاف الملاحة', icon: const Icon(Icons.stop_circle_outlined))
+      ]),
+      body: Column(children: [
+        Padding(padding: const EdgeInsets.all(12), child: Column(children: [
+          TextField(controller: search, textInputAction: TextInputAction.search, onSubmitted: (_) => _search(),
+            decoration: InputDecoration(hintText: 'ابحث عن وجهتك في العراق', prefixIcon: const Icon(Icons.search),
+              suffixIcon: IconButton(onPressed: busy ? null : _search, icon: const Icon(Icons.arrow_forward_rounded)))),
+          if (destination != null) ListTile(
+            contentPadding: EdgeInsets.zero, leading: const Icon(Icons.flag_rounded, color: Colors.red),
+            title: Text(destination!['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: distanceMeters == null ? null : Text('المسافة ' + (distanceMeters! / 1000).toStringAsFixed(1) + ' كم • الوقت التقريبي ' + (durationSeconds! / 60).round().toString() + ' دقيقة'),
+            trailing: TextButton(onPressed: _stop, child: const Text('إلغاء')),
+          ),
+          if (busy) const LinearProgressIndicator(),
+          if (error != null) Align(alignment: Alignment.centerRight, child: Text(error!, style: const TextStyle(color: Colors.red))),
+          if (navigating) const Align(alignment: Alignment.centerRight, child: Text('الإرشاد الصوتي باللغة العربية مفعّل', style: TextStyle(color: Color(0xff1675d1), fontWeight: FontWeight.w700))),
+        ])),
+        Expanded(child: Stack(children: [
+          FlutterMap(mapController: map, options: MapOptions(initialCenter: center, initialZoom: 14, interactionOptions: const InteractionOptions(flags: InteractiveFlag.all)),
+            children: [
+              TileLayer(urlTemplate: tiles, userAgentPackageName: 'com.track.biker', maxZoom: 19),
+              if (route.length > 1) PolylineLayer(polylines: [Polyline(points: route, color: const Color(0xff1675d1), strokeWidth: 6)]),
+              MarkerLayer(markers: [
+                if (current != null) Marker(point: center, width: 42, height: 42, child: Container(
+                  decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: const Color(0xff16834a), width: 3)),
+                  child: const Icon(Icons.navigation_rounded, color: Color(0xff16834a))),
+                ),
+                if (destination != null) Marker(point: destination!['point'] as LatLng, width: 44, height: 50,
+                  child: const Icon(Icons.location_pin, color: Color(0xffd94841), size: 46)),
+              ]),
+              RichAttributionWidget(attributions: const [TextSourceAttribution('© Mapbox © OpenStreetMap')]),
+            ]),
+          Positioned(right: 12, bottom: 12, child: FloatingActionButton.small(
+            heroTag: 'navigation-my-location', onPressed: current == null ? null : () => map.move(center, 16),
+            child: const Icon(Icons.my_location_rounded))),
+          if (locating) const Center(child: CircularProgressIndicator()),
+        ])),
+        Padding(padding: const EdgeInsets.all(10), child: Text(
+          'اختر وجهتك قبل الانطلاق. لا تستخدم الهاتف أثناء القيادة.',
+          style: Theme.of(context).textTheme.bodySmall, textAlign: TextAlign.center)),
+      ]),
+    );
+  }
+}
