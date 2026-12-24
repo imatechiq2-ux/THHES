@@ -833,7 +833,7 @@ class _BikerPageState extends State<BikerPage>{
           'heading':p.heading,'accuracyM':p.accuracy
         });
         final live=Map<String,dynamic>.from(gpsReply['location']??{});
-        if(mounted)setState(()=>{lastGpsSuccess=DateTime.now(),gpsConnected=true,currentPosition=p,trafficState:(live['traffic_state']??'unknown').toString(),message='تم إرسال الموقع إلى الخادم بنجاح.'});
+        if(mounted)setState(()=>{lastGpsSuccess=DateTime.now(),gpsConnected=true,currentPosition=p,trafficState=(live['traffic_state']??'unknown').toString(),message='تم إرسال الموقع إلى الخادم بنجاح.'});
       }catch(e){
         if(mounted)setState(()=>{gpsConnected=false,message='GPS يعمل لكن تعذر إرسال الموقع إلى الخادم: $e'});
       }
