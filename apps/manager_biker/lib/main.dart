@@ -226,6 +226,16 @@ final api=Api();
 Widget homeForRole() => api.user?['role']=='restaurant'?const ManagerPage():api.user?['role']=='admin'?const AdminPage():const BikerPage();
 Future<void> persistSession() async { if(api.token!=null) await secureStore.write(key:'track_session_token',value:api.token); if(api.refreshToken!=null) await secureStore.write(key:'track_refresh_token',value:api.refreshToken); }
 Future<void> clearSession() async { final refresh=api.refreshToken; try{if(api.token!=null)await api.request('POST','/v1/auth/logout',body:{'refreshToken':refresh});}catch(_){} await secureStore.delete(key:'track_session_token');await secureStore.delete(key:'track_refresh_token');api.token=null;api.refreshToken=null;api.user=null; }
+Future<void> showNotificationsDialog(BuildContext context,List<Map<String,dynamic>> items,{required String title})async{
+ await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+  title:Row(children:[const Icon(Icons.notifications_active_rounded,color:Color(0xffed7a22)),const SizedBox(width:8),Expanded(child:Text(title))]),
+  content:SizedBox(width:420,height:420,child:items.isEmpty?const Center(child:Text('لا توجد إشعارات حالياً')):ListView.separated(itemCount:items.length,separatorBuilder:(_,__)=>const Divider(),itemBuilder:(ctx,i){
+   final a=items[i];final message=(a['message']??a['body']??'').toString();final heading=(a['title']??a['biker_name']??'إشعار').toString();
+   return ListTile(isThreeLine:message.isNotEmpty,leading:CircleAvatar(backgroundColor:const Color(0xffffeadb),child:Icon(Icons.notifications_rounded,color:a['state']=='gps_off'||a['state']=='internet_lost'?Colors.red:const Color(0xffe8751a))),title:Text(heading,style:const TextStyle(fontWeight:FontWeight.w800)),subtitle:Text(message),);
+  })),
+  actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))],
+ ));
+}
 Future<void> showAppSettings(BuildContext context) async {
  bool biometric=(await secureStore.read(key:'biometric_login_enabled'))=='true';
  bool supported=false;
@@ -597,16 +607,44 @@ class _ManagerPageState extends State<ManagerPage>{
     if(ok==true)await load();
   }
   Future<void> addShift()async{
-    if(bikers.isEmpty){setState(()=>error='أضف سائقاً أولاً');return;}
-    String bikerId=bikers.first['id'].toString();
-    DateTime start=baghdadNow().add(const Duration(hours:1)),end=baghdadNow().add(const Duration(hours:13));
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh)=>AlertDialog(title:const Text('جدولة شفت'),content:Column(mainAxisSize:MainAxisSize.min,children:[
-      DropdownButtonFormField<String>(value:bikerId,decoration:const InputDecoration(labelText:'السائق'),items:bikers.map((b)=>DropdownMenuItem(value:b['id'].toString(),child:Text(b['full_name']))).toList(),onChanged:(v)=>refresh(()=>bikerId=v??bikerId)),
-      ListTile(title:const Text('بداية الشفت'),subtitle:Text(start.toString().substring(0,16)),onTap:()async{final d=await showDatePicker(context:ctx,initialDate:start,firstDate:DateTime.now().subtract(const Duration(days:1)),lastDate:DateTime.now().add(const Duration(days:365)));if(d!=null){final t=await showTimePicker(context:ctx,initialTime:TimeOfDay.fromDateTime(start));if(t!=null)refresh(()=>start=DateTime(d.year,d.month,d.day,t.hour,t.minute));}}),
-      ListTile(title:const Text('نهاية الشفت'),subtitle:Text(end.toString().substring(0,16)),onTap:()async{final d=await showDatePicker(context:ctx,initialDate:end,firstDate:DateTime.now().subtract(const Duration(days:1)),lastDate:DateTime.now().add(const Duration(days:365)));if(d!=null){final t=await showTimePicker(context:ctx,initialTime:TimeOfDay.fromDateTime(end));if(t!=null)refresh(()=>end=DateTime(d.year,d.month,d.day,t.hour,t.minute));}}),
-      const Text('يُحسب الوقت حسب توقيت بغداد على جهازك.'),
-    ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('حفظ الشفت'))])));
-    if(ok==true){try{await api.request('POST','/v1/restaurant/shifts',body:{'bikerUserId':bikerId,'startsAt':tz.TZDateTime(baghdad,start.year,start.month,start.day,start.hour,start.minute).toUtc().toIso8601String(),'endsAt':tz.TZDateTime(baghdad,end.year,end.month,end.day,end.hour,end.minute).toUtc().toIso8601String()});await load();}catch(e){setState(()=>error=e.toString());}}
+    if(bikers.isEmpty){setState(()=>error='أضف مندوباً أولاً');return;}
+    String bikerId=bikers.first['id'].toString();int durationDays=1;
+    DateTime start=baghdadNow().add(const Duration(hours:1));TimeOfDay startTime=TimeOfDay.fromDateTime(start),endTime=TimeOfDay(hour:(start.hour+12)%24,minute:start.minute);
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh)=>AlertDialog(
+      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(22)),
+      title:const Row(children:[Icon(Icons.calendar_month_rounded,color:Color(0xff1769c2)),SizedBox(width:9),Text('إعداد جدول دوام المندوب')]),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+       DropdownButtonFormField<String>(value:bikerId,decoration:const InputDecoration(labelText:'المندوب',prefixIcon:Icon(Icons.delivery_dining_rounded),border:OutlineInputBorder()),items:bikers.map((b)=>DropdownMenuItem(value:b['id'].toString(),child:Text(b['full_name']??'مندوب'))).toList(),onChanged:(v)=>refresh(()=>bikerId=v??bikerId)),
+       const SizedBox(height:12),
+       ListTile(shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)),tileColor:const Color(0xfff1f6fc),leading:const Icon(Icons.event,color:Color(0xff1769c2)),title:const Text('تاريخ بداية الجدول'),subtitle:Text(start.toString().substring(0,10)),trailing:const Icon(Icons.edit_calendar),onTap:()async{final d=await showDatePicker(context:ctx,initialDate:start,firstDate:DateTime.now(),lastDate:DateTime.now().add(const Duration(days:365)));if(d!=null)refresh(()=>start=DateTime(d.year,d.month,d.day,start.hour,start.minute));}),
+       const SizedBox(height:6),
+       Row(children:[
+        Expanded(child:ListTile(shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)),tileColor:const Color(0xfffff3e9),leading:const Icon(Icons.login_rounded,color:Color(0xffe8751a)),title:const Text('بداية الدوام',style:TextStyle(fontSize:12)),subtitle:Text(startTime.format(ctx),style:const TextStyle(fontWeight:FontWeight.w900)),onTap:()async{final t=await showTimePicker(context:ctx,initialTime:startTime);if(t!=null)refresh(()=>startTime=t);})),
+        const SizedBox(width:6),
+        Expanded(child:ListTile(shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)),tileColor:const Color(0xffedf4fc),leading:const Icon(Icons.logout_rounded,color:Color(0xff1769c2)),title:const Text('نهاية الدوام',style:TextStyle(fontSize:12)),subtitle:Text(endTime.format(ctx),style:const TextStyle(fontWeight:FontWeight.w900)),onTap:()async{final t=await showTimePicker(context:ctx,initialTime:endTime);if(t!=null)refresh(()=>endTime=t);})),
+       ]),
+       const SizedBox(height:10),
+       DropdownButtonFormField<int>(value:durationDays,decoration:const InputDecoration(labelText:'مدة الجدول',prefixIcon:Icon(Icons.date_range_rounded),border:OutlineInputBorder()),items:const [DropdownMenuItem(value:1,child:Text('يوم واحد')),DropdownMenuItem(value:10,child:Text('10 أيام')),DropdownMenuItem(value:15,child:Text('15 يوماً')),DropdownMenuItem(value:30,child:Text('شهر – 30 يوماً'))],onChanged:(v)=>refresh(()=>durationDays=v??1)),
+       const SizedBox(height:8),
+       const Text('سيتم إنشاء شفت يومي للمندوب بنفس الوقت المحدد وبتوقيت بغداد. تُرسل له رسالة تحفيزية عند حلول موعد كل شفت.',style:TextStyle(fontSize:12,color:Colors.black54)),
+      ])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton.icon(onPressed:()=>Navigator.pop(ctx,true),icon:const Icon(Icons.save_rounded),label:const Text('حفظ الجدول'))],
+    )));
+    if(ok==true){
+      final startLocal=DateTime(start.year,start.month,start.day,startTime.hour,startTime.minute);
+      var endLocal=DateTime(start.year,start.month,start.day,endTime.hour,endTime.minute);
+      if(!endLocal.isAfter(startLocal))endLocal=endLocal.add(const Duration(days:1));
+      try{
+       await api.request('POST','/v1/restaurant/shifts',body:{
+        'bikerUserId':bikerId,
+        'startsAt':tz.TZDateTime(baghdad,startLocal.year,startLocal.month,startLocal.day,startLocal.hour,startLocal.minute).toUtc().toIso8601String(),
+        'endsAt':tz.TZDateTime(baghdad,endLocal.year,endLocal.month,endLocal.day,endLocal.hour,endLocal.minute).toUtc().toIso8601String(),
+        'durationDays':durationDays,
+       });
+       await load();
+       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تم إعداد جدول الدوام لمدة $durationDays يوم/أيام')));
+      }catch(e){setState(()=>error=e.toString());}
+    }
   }
   Future<void> decide(String id,bool approve)async{try{await api.request('POST','/v1/restaurant/shift-end-requests/$id/decision',body:{'decision':approve?'approve':'reject'});await load();}catch(e){setState(()=>error=e.toString());}}
   Future<void> showRouteHistory(String id,String name)async{
@@ -691,6 +729,7 @@ class _ManagerPageState extends State<ManagerPage>{
         backgroundColor:const Color(0xff082b55),foregroundColor:Colors.white,
         title:const Text('Track Manager • المطعم',style:TextStyle(fontWeight:FontWeight.bold)),
         actions:[
+          IconButton(onPressed:()=>showNotificationsDialog(context,[...connectivityAlerts,...alerts],title:'إشعارات المطعم'),tooltip:'الإشعارات',icon:Stack(clipBehavior:Clip.none,children:[const Icon(Icons.notifications_none_rounded),if(connectivityAlerts.isNotEmpty||alerts.isNotEmpty)Positioned(right:-4,top:-4,child:Container(width:9,height:9,decoration:const BoxDecoration(color:Color(0xfff47721),shape:BoxShape.circle)))])),
           IconButton(onPressed:load,tooltip:'تحديث البيانات',icon:const Icon(Icons.refresh)),
           PopupMenuButton<String>(
             onSelected:(v){
@@ -1001,6 +1040,7 @@ class _BikerPageState extends State<BikerPage>{
         leading:Builder(builder:(ctx)=>IconButton(icon:const Icon(Icons.menu),onPressed:()=>Scaffold.of(ctx).openDrawer())),
         title:const Text('Track Biker'),
         actions:[
+          IconButton(onPressed:()=>showNotificationsDialog(context,alerts,title:'إشعاراتي'),tooltip:'الإشعارات',icon:Stack(clipBehavior:Clip.none,children:[const Icon(Icons.notifications_none_rounded),if(alerts.isNotEmpty)Positioned(right:-4,top:-4,child:Container(width:9,height:9,decoration:const BoxDecoration(color:Color(0xfff47721),shape:BoxShape.circle)))])),
           IconButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ChatInboxPage())),tooltip:'المحادثات',icon:const Icon(Icons.chat_bubble_outline)),
           IconButton(onPressed:editProfile,tooltip:'الملف الشخصي',icon:const Icon(Icons.account_circle_outlined)),
           IconButton(onPressed:()=>showAppSettings(context),tooltip:'الإعدادات',icon:const Icon(Icons.settings)),
