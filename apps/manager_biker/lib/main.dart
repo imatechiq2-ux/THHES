@@ -22,6 +22,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
+import 'driver_navigation_page.dart';
 
 final baghdad = tz.getLocation('Asia/Baghdad');
 DateTime baghdadNow() => tz.TZDateTime.now(baghdad);
@@ -77,7 +78,7 @@ MotionStatusView motionStatusFor({
 
 final localAuth = LocalAuthentication();
 final localNotifications = FlutterLocalNotificationsPlugin();
-const alertChannel = AndroidNotificationChannel('zadfood_orders','تنبيهات Track',description:'تنبيهات الشفت والسلامة والمحادثات',importance:Importance.max,playSound:true);
+const alertChannel = AndroidNotificationChannel('track_alerts','تنبيهات Track',description:'تنبيهات الشفت والسلامة والمحادثات',importance:Importance.max,playSound:true);
 Future<void> main() async {
  WidgetsFlutterBinding.ensureInitialized();
  tzdata.initializeTimeZones();
@@ -912,6 +913,8 @@ class _BikerPageState extends State<BikerPage>{
               Text('من ${baghdadDisplay(shift!['scheduled_start'])} إلى ${baghdadDisplay(shift!['scheduled_end'])}',style:const TextStyle(color:Colors.black54)),
             ])),
             const SizedBox(height:16),
+            FilledButton.tonalIcon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DriverNavigationPage(mapboxToken:mapboxAccessToken))),icon:const Icon(Icons.navigation_rounded),label:const Text('فتح الملاحة واختيار الوجهة')),
+            const SizedBox(height:10),
             Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
               const Text('موقعي المباشر',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
               TextButton.icon(onPressed:beginGps,icon:const Icon(Icons.my_location),label:const Text('تحديث GPS')),
