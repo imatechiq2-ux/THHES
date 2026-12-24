@@ -316,9 +316,31 @@ app.post("/v1/biker/location",auth,roles("biker"),async(req:any,res)=>{
    recorded_at=now()
   returning *`,
  [req.user.sub,shift.rows[0].restaurant_id,shift.rows[0].id,d.latitude,d.longitude,d.speedKmh??null,d.heading??null,d.accuracyM??null,state]);
+ await pool.query("insert into biker_location_history(restaurant_id,biker_user_id,shift_id,latitude,longitude,speed_kmh,accuracy_m,movement_state,recorded_at) values($1,$2,$3,$4,$5,$6,$7,$8,now())",[shift.rows[0].restaurant_id,req.user.sub,shift.rows[0].id,d.latitude,d.longitude,d.speedKmh??null,d.accuracyM??null,state]);
  const location={...q.rows[0],biker_name:shift.rows[0].full_name,full_name:shift.rows[0].full_name};
  io.to("restaurant:"+shift.rows[0].restaurant_id).emit("biker:location",location);
  res.json({location});
+});
+app.get("/v1/restaurant/bikers/:bikerId/route-history",auth,roles("restaurant"),async(req:any,res)=>{
+ const restaurantId=await restaurantForOwner(req.user.sub);
+ if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ const owned=await pool.query("select 1 from restaurant_bikers where restaurant_id=$1 and biker_user_id=$2 and active=true",[restaurantId,req.params.bikerId]);
+ if(!owned.rowCount)return res.status(404).json({error:"biker_not_found"});
+ const parsed=z.object({from:z.string().datetime({offset:true}),to:z.string().datetime({offset:true})}).safeParse(req.query);
+ if(!parsed.success)return res.status(400).json({error:"invalid_date_range"});
+ const from=new Date(parsed.data.from),to=new Date(parsed.data.to);
+ if(to<=from||to.getTime()-from.getTime()>31*24*60*60*1000)return res.status(400).json({error:"date_range_must_be_within_31_days"});
+ const q=await pool.query("select latitude,longitude,speed_kmh,accuracy_m,movement_state,recorded_at from biker_location_history where restaurant_id=$1 and biker_user_id=$2 and recorded_at >= $3 and recorded_at <= $4 order by recorded_at asc limit 20000",[restaurantId,req.params.bikerId,from.toISOString(),to.toISOString()]);
+ const pts=q.rows; let distanceKm=0,stops=0,stopStarted:any=null;
+ const rad=(v:number)=>v*Math.PI/180;
+ const dist=(a:any,b:any)=>{const dLat=rad(Number(b.latitude)-Number(a.latitude)),dLon=rad(Number(b.longitude)-Number(a.longitude));const x=Math.sin(dLat/2)**2+Math.cos(rad(Number(a.latitude)))*Math.cos(rad(Number(b.latitude)))*Math.sin(dLon/2)**2;return 6371*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));};
+ for(let i=0;i<pts.length;i++){
+  if(i>0){const d=dist(pts[i-1],pts[i]);if(d<1)distanceKm+=d;}
+  const stopped=pts[i].movement_state==="stopped"||(pts[i].speed_kmh!=null&&Number(pts[i].speed_kmh)<2.5);
+  if(stopped&&stopStarted==null)stopStarted=pts[i].recorded_at;
+  if((!stopped||i===pts.length-1)&&stopStarted!=null){const end=stopped?pts[i].recorded_at:pts[i-1].recorded_at;if((new Date(end).getTime()-new Date(stopStarted).getTime())/60000>=3)stops++;stopStarted=null;}
+ }
+ res.json({points:pts,distanceKm:Number(distanceKm.toFixed(2)),stops,pointCount:pts.length,from:from.toISOString(),to:to.toISOString(),retention:"available_since_feature_activation"});
 });
 app.post("/v1/restaurant/bikers/:bikerId/alerts",auth,roles("restaurant"),async(req:any,res)=>{
  const parsed=z.object({type:z.enum(["delay","slow_speed","stopped","weather","safety","general"]),title:z.string().min(2).max(100),message:z.string().min(3).max(500),severity:z.enum(["info","warning","urgent"]).default("warning")}).safeParse(req.body);
