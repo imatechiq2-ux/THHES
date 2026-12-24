@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'modern_widgets.dart';
 
 enum DriverStatus { online, gpsOff, offline, offShift }
 
@@ -172,15 +173,6 @@ class ManagerShellState extends State<ManagerShell> {
     appBar: AppBar(title: Text(titles[index]), actions: index == 0 ? widget.actions : const []),
     drawer: widget.drawer,
     body: IndexedStack(index: index, children: widget.pages),
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: index,
-      onDestinationSelected: goToPage,
-      destinations: const [
-        NavigationDestination(icon: Icon(Icons.home_rounded), label: 'الرئيسية'),
-        NavigationDestination(icon: Icon(Icons.notifications_rounded), label: 'التنبيهات'),
-        NavigationDestination(icon: Icon(Icons.schedule_rounded), label: 'الشفتات'),
-        NavigationDestination(icon: Icon(Icons.chat_rounded), label: 'المحادثات'),
-      ],
-    ),
+    bottomNavigationBar: ModernBottomBar(index: index, onChanged: goToPage),
   );
 }
