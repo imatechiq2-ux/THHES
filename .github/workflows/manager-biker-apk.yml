@@ -1,4 +1,4 @@
-name: Build Track Biker APK
+name: Build Track Android Apps
 on:
   push:
     branches: [main]
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: zadfood-manager-biker-${{ github.ref }}
+  group: track-manager-biker-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -105,7 +105,7 @@ jobs:
           close = text.find(">")
           text = text[:close+1] + "\n" + "\n".join(missing) + text[close+1:]
           text = text.replace('android:label="zadfood_manager_biker"', 'android:label="Track Biker"')
-          metadata = '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="zadfood_orders" />'
+          metadata = '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="track_alerts" />'
           if "com.google.firebase.messaging.default_notification_channel_id" not in text:
               app_start = text.find("<application")
               app_close = text.find(">", app_start)
