@@ -130,32 +130,95 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
     });
   }
 
+  Future<List<Map<String, dynamic>>> _searchPhoton(String query) async {
+    final uri = Uri.https('photon.komoot.io', '/api/', {
+      'q': query,
+      'lang': 'ar',
+      'limit': '8',
+      'lat': (_position?.latitude ?? baghdad.latitude).toString(),
+      'lon': (_position?.longitude ?? baghdad.longitude).toString(),
+    });
+    final response = await http.get(uri).timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) {
+      throw Exception('Photon HTTP ${response.statusCode}');
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return List<Map<String, dynamic>>.from(data['features'] ?? []);
+  }
+
+  Future<List<Map<String, dynamic>>> _searchOpenStreetMap(String query) async {
+    // Fallback geocoder. Keep requests user-triggered and throttled by the
+    // search debounce; respect the public Nominatim usage policy.
+    final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+      'q': query,
+      'format': 'jsonv2',
+      'addressdetails': '1',
+      'limit': '8',
+      'countrycodes': 'iq',
+      'accept-language': 'ar',
+    });
+    final response = await http.get(uri, headers: {
+      'User-Agent': 'TrackBiker/1.3.3 (Iraq navigation app)',
+      'Accept': 'application/json',
+    }).timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) {
+      throw Exception('OpenStreetMap search HTTP ${response.statusCode}');
+    }
+    final rows = List<Map<String, dynamic>>.from(jsonDecode(response.body) as List);
+    return rows.map((row) {
+      final address = Map<String, dynamic>.from(row['address'] ?? {});
+      final name = (row['name'] ?? row['display_name'] ?? '').toString();
+      final city = (address['city'] ?? address['town'] ?? address['suburb'] ??
+          address['county'] ?? '').toString();
+      final district = (address['neighbourhood'] ?? address['quarter'] ??
+          address['residential'] ?? '').toString();
+      return <String, dynamic>{
+        'type': 'Feature',
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [
+            double.tryParse(row['lon']?.toString() ?? '') ?? 0,
+            double.tryParse(row['lat']?.toString() ?? '') ?? 0,
+          ],
+        },
+        'properties': {
+          'name': name,
+          'district': district,
+          'city': city,
+          'country': 'العراق',
+        },
+      };
+    }).where((feature) {
+      final coordinates = feature['geometry']['coordinates'] as List;
+      return coordinates[0] != 0 && coordinates[1] != 0;
+    }).toList();
+  }
+
   Future<void> _fetchSuggestions(String query) async {
+    if (query.trim().length < 2) return;
     setState(() {
       _searching = true;
       _error = null;
+      _suggestions = [];
     });
     try {
-      final uri = Uri.https('photon.komoot.io', '/api/', {
-        'q': query,
-        'lang': 'ar',
-        'limit': '8',
-        'lat': (_position?.latitude ?? baghdad.latitude).toString(),
-        'lon': (_position?.longitude ?? baghdad.longitude).toString(),
-      });
-      final response = await http.get(uri).timeout(const Duration(seconds: 12));
-      if (response.statusCode != 200) {
-        throw Exception('خدمة البحث غير متاحة حالياً.');
+      List<Map<String, dynamic>> features;
+      try {
+        features = await _searchPhoton(query);
+      } catch (_) {
+        // Photon may refuse connections in some networks. Fall back to
+        // OpenStreetMap's Nominatim search instead of exposing a socket error.
+        features = await _searchOpenStreetMap(query);
       }
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final features = List<Map<String, dynamic>>.from(data['features'] ?? []);
       if (!mounted) return;
       setState(() => _suggestions = features);
       if (features.isEmpty) {
-        setState(() => _error = 'لم نعثر على نتائج. جرّب اسماً آخر أو تهجئة مختلفة.');
+        setState(() => _error = 'لم نعثر على نتائج داخل العراق. جرّب اسم الحي أو الشارع بصياغة أخرى.');
       }
-    } catch (e) {
-      if (mounted) setState(() => _error = 'تعذر البحث: $e');
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'خدمة البحث غير متاحة حالياً. تحقق من الإنترنت وحاول مرة أخرى.');
+      }
     } finally {
       if (mounted) setState(() => _searching = false);
     }
