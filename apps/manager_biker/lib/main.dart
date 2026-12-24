@@ -630,7 +630,7 @@ class _AdminPageState extends State<AdminPage>{
 Widget _adminStat(String title,String value,IconData icon)=>Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16),border:Border.all(color:const Color(0xffdce8f7))),child:Row(children:[Icon(icon,color:const Color(0xff1769c2)),const SizedBox(width:9),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(value,style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),Text(title,style:const TextStyle(fontSize:12,color:Colors.black54))]))]));
 class ManagerPage extends StatefulWidget {const ManagerPage({super.key});@override State<ManagerPage> createState()=>_ManagerPageState();}
 class _ManagerPageState extends State<ManagerPage>{
-  List<Driver> get driverModels => bikers.map((biker) {
+  Driver _driverForBiker(Map<String, dynamic> biker) {
     final id = biker['id']?.toString();
     Map<String, dynamic>? location;
     for (final item in locations) {
@@ -642,15 +642,33 @@ class _ManagerPageState extends State<ManagerPage>{
     final onShift = shifts.any((shift) =>
       shift['biker_user_id']?.toString() == id &&
       ['active', 'end_requested'].contains(shift['status']));
-    final gpsOff = connectivityAlerts.any((alert) =>
-      alert['biker_user_id']?.toString() == id && alert['state'] == 'gps_off');
+    Map<String, dynamic>? latestConnectivity;
+    for (final alert in connectivityAlerts) {
+      if (alert['biker_user_id']?.toString() != id) continue;
+      if (latestConnectivity == null) {
+        latestConnectivity = alert;
+      } else {
+        final currentTime = alert['detected_at'] == null
+            ? DateTime.fromMillisecondsSinceEpoch(0)
+            : DateTime.parse(alert['detected_at'].toString());
+        final latestTime = latestConnectivity['detected_at'] == null
+            ? DateTime.fromMillisecondsSinceEpoch(0)
+            : DateTime.parse(latestConnectivity['detected_at'].toString());
+        if (currentTime.isAfter(latestTime)) latestConnectivity = alert;
+      }
+    }
+    final gpsEnabled = location != null &&
+        location['gps_enabled'] != false &&
+        latestConnectivity?['state'] != 'gps_off';
     return Driver.fromServer(
       biker: biker,
       location: location,
       onShift: onShift,
-      gpsEnabled: location != null && !gpsOff,
+      gpsEnabled: gpsEnabled,
     );
-  }).toList();
+  }
+
+  List<Driver> get driverModels => bikers.map(_driverForBiker).toList();
 
   Future<void> sendQuickAlert(Map<String, dynamic> biker, String message) async {
     try {
@@ -983,11 +1001,14 @@ class _ManagerPageState extends State<ManagerPage>{
             Row(children:[
               Expanded(child:_managerStat('سائقون على الخريطة','${points.length}',Icons.delivery_dining_rounded)),
               const SizedBox(width:8),
-              Expanded(child:_managerStat('متصلون الآن','${connectedCount(driverModels)}',Icons.wifi_rounded)),
-              const SizedBox(width:8),
               Expanded(child:_managerStat('طلبات إنهاء الشفت','${requests.length}',Icons.assignment_turned_in_rounded)),
               const SizedBox(width:8),
               Expanded(child:_managerStat('الشفتات','${shifts.length}',Icons.schedule_rounded)),
+            ]),
+            const SizedBox(height:8),
+            Row(children:[
+              Expanded(child:_managerStat('متصلون الآن','${connectedCount(driverModels)}',Icons.wifi_rounded)),
+              const Spacer(flex:2),
             ]),
             if(error!=null)Container(margin:const EdgeInsets.only(top:10),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:const Color(0xffffeeee),borderRadius:BorderRadius.circular(12)),child:Text(error!,style:const TextStyle(color:Colors.red))),
             const SizedBox(height:22),
@@ -1073,10 +1094,7 @@ class _ManagerPageState extends State<ManagerPage>{
             const SizedBox(height:18),
             const Text('السائقون',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
             ...bikers.map((b){
-              final model = driverModels.firstWhere(
-                (driver) => driver.name == (b['full_name'] ?? b['name'] ?? 'سائق').toString(),
-                orElse: () => Driver.fromServer(biker:b, location:null, onShift:false, gpsEnabled:false),
-              );
+              final model = _driverForBiker(b);
               return InkWell(
                 onTap:()=>showRouteHistory(b['id'].toString(),(b['full_name']??'سائق').toString()),
                 child:DriverCard(
