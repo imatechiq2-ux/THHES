@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'track_manager_updates.dart';
+import 'modern_widgets.dart';
 
 class LiveDriver {
   final Driver info;
@@ -110,17 +111,6 @@ class _DashboardPageState extends State<DashboardPage> {
     return distanceKm(lat, lng, d.lat, d.lng);
   }
 
-  Widget stat(String label, int value, IconData icon, [VoidCallback? onTap]) => Card(
-    child: InkWell(
-      onTap: onTap,
-      child: Center(child: ListTile(
-        leading: Icon(icon),
-        title: Text('$value', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-        subtitle: Text(label),
-      )),
-    ),
-  );
-
   Widget driverCard(LiveDriver d, bool nearest) {
     final since = stoppedSince[d.info.phone];
     final minutes = since == null ? 0 : DateTime.now().difference(since).inMinutes;
@@ -160,56 +150,60 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget build(BuildContext context) {
     final all = widget.drivers;
     final problems = all.where((d) => d.needsAttention).toList();
+    final connected = connectedCount([for (final d in all) d.info]);
     final available = all.where((d) => d.info.status == DriverStatus.online).toList()
       ..sort((a, b) => (toRestaurant(a) ?? double.infinity).compareTo(toRestaurant(b) ?? double.infinity));
     final shown = all.where((d) => d.info.name.toLowerCase().contains(query.trim().toLowerCase())).toList()
       ..sort((a, b) => (b.needsAttention ? 1 : 0) - (a.needsAttention ? 1 : 0));
-
     return RefreshIndicator(
       onRefresh: refresh,
       child: ListView(padding: const EdgeInsets.all(12), children: [
-        if (problems.isNotEmpty)
-          Card(
-            color: Theme.of(context).colorScheme.errorContainer,
-            child: ListTile(
-              leading: const Icon(Icons.warning),
-              title: Text('يحتاج انتباهك: ${problems.length}'),
-              subtitle: Text(problems.map((d) => '${d.info.name}: ${d.label}').join('\n')),
-            ),
-          ),
+        DynamicIsland(
+          total: all.length,
+          connected: connected,
+          problems: [for (final d in problems) '${d.info.name}: ${d.label}'],
+        ),
+        const SizedBox(height: 16),
         GridView.count(
-          crossAxisCount: 2, childAspectRatio: 1.8, shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
+          crossAxisCount: 2, childAspectRatio: 1.8, crossAxisSpacing: 10, mainAxisSpacing: 10,
+          shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
           children: [
-            stat('سائقون', all.length, Icons.delivery_dining),
-            stat('متصلون', connectedCount([for (final d in all) d.info]), Icons.wifi),
-            stat('طلبات إنهاء', widget.endShiftRequests, Icons.assignment_turned_in, widget.onEndShiftRequests),
-            stat('الشفتات', widget.shifts, Icons.schedule, widget.onShifts),
+            ColorStatCard(label: 'سائقون', value: all.length, icon: Icons.delivery_dining_rounded, color: const Color(0xFF3B82F6)),
+            ColorStatCard(label: 'متصلون', value: connected, icon: Icons.wifi_rounded, color: const Color(0xFF10B981)),
+            ColorStatCard(label: 'طلبات إنهاء', value: widget.endShiftRequests, icon: Icons.assignment_turned_in_rounded, color: const Color(0xFFF59E0B), onTap: widget.onEndShiftRequests),
+            ColorStatCard(label: 'الشفتات', value: widget.shifts, icon: Icons.schedule_rounded, color: const Color(0xFF8B5CF6), onTap: widget.onShifts),
           ],
         ),
-        const SizedBox(height: 8),
-        SizedBox(height: 320, child: widget.mapBuilder(all)),
+        const SizedBox(height: 14),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: all.isEmpty && (widget.restaurantLat == null || widget.restaurantLng == null)
+              ? Container(
+                  height: 320,
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.all(24),
+                  child: const Text('لا يوجد سائقون، ولم يتم حفظ موقع المطعم بعد.', textAlign: TextAlign.center),
+                )
+              : SizedBox(height: 320, child: widget.mapBuilder(all)),
+        ),
         Wrap(alignment: WrapAlignment.spaceBetween, children: [
           TextButton.icon(
             icon: const Icon(Icons.fullscreen), label: const Text('ملء الشاشة'),
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(
-              appBar: AppBar(title: const Text('التتبع المباشر')),
-              body: widget.mapBuilder(all),
+              appBar: AppBar(title: const Text('التتبع المباشر')), body: widget.mapBuilder(all),
             ))),
           ),
-          TextButton.icon(
-            icon: const Icon(Icons.explore), label: const Text('Track Maps'),
-            onPressed: widget.onOpenTrackMaps,
-          ),
+          TextButton.icon(icon: const Icon(Icons.explore), label: const Text('Track Maps'), onPressed: widget.onOpenTrackMaps),
         ]),
         TextField(
           decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'ابحث عن سائق'),
           onChanged: (v) => setState(() => query = v),
         ),
         for (final d in shown) driverCard(d, available.isNotEmpty && d == available.first),
-        if (shown.isEmpty)
-          const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('لا يوجد سائقون'))),
+        if (shown.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('لا يوجد سائقون'))),
       ]),
     );
   }
+}
 }
