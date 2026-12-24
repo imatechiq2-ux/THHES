@@ -238,7 +238,7 @@ app.post("/v1/restaurant/shifts",auth,roles("restaurant"),async(req:any,res)=>{
   }
   await client.query("commit");
   const name=await pool.query("select full_name from users where id=$1",[parsed.data.bikerUserId]);
-  await notifyUser(parsed.data.bikerUserId,"تم إعداد جدول دوامك",`تم تحديد دوامك اليومي لمدة ${days} يوم. نتمنى لك يوماً موفقاً وإنجازاً رائعاً!`,{type:"shift_series_scheduled",count:days});
+  await notifyUser(parsed.data.bikerUserId,"تم إعداد جدول دوامك",`تم تحديد دوامك اليومي لمدة ${days} يوم. نتمنى لك يوماً موفقاً وإنجازاً رائعاً!`,{type:"shift_series_scheduled",count:String(days)});
   for(const shift of scheduled)io.to("user:"+parsed.data.bikerUserId).emit("shift:scheduled",shift);
   res.status(201).json({shifts:scheduled,count:scheduled.length,timezone:"Asia/Baghdad"});
  }catch(error:any){await client.query("rollback");if(error.code==="shift_overlap")return res.status(409).json({error:"shift_overlap",day:error.day});throw error;}finally{client.release();}
