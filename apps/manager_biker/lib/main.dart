@@ -626,7 +626,6 @@ class _ManagerPageState extends State<ManagerPage>{
         setState(() {
           restaurantLat = (lat as num).toDouble();
           restaurantLng = (lng as num).toDouble();
-          _lastMapFitKey = '';
         });
       }
     } catch (_) {
