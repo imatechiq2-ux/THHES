@@ -454,6 +454,53 @@ app.get("/v1/biker/documents",auth,roles("biker"),async(req:any,res)=>{
  const q=await pool.query("select id,document_type,storage_path,created_at from employee_documents where biker_user_id=$1 order by document_type",[req.user.sub]);
  res.json({documents:q.rows});
 });
+let connectivityTableReady:Promise<void>|null=null;
+async function ensureConnectivityTable(){
+ if(!connectivityTableReady)connectivityTableReady=pool.query(`
+ CREATE TABLE IF NOT EXISTS biker_connectivity_status(
+  biker_user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  shift_id uuid NOT NULL REFERENCES biker_shifts(id) ON DELETE CASCADE,
+  last_seen_at timestamptz NOT NULL DEFAULT now(),
+  gps_enabled boolean NOT NULL DEFAULT true,
+  internet_state text NOT NULL DEFAULT 'online',
+  last_gps_at timestamptz,
+  last_state text NOT NULL DEFAULT 'online',
+  last_alerted_state text,
+  updated_at timestamptz NOT NULL DEFAULT now()
+ );
+ CREATE TABLE IF NOT EXISTS biker_connectivity_alerts(
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  state text NOT NULL CHECK(state IN ('gps_off','internet_lost','back_online','gps_restored')),
+  title text NOT NULL,message text NOT NULL,
+  detected_at timestamptz NOT NULL DEFAULT now(),
+  resolved_at timestamptz,
+  notified_at timestamptz
+ );
+ CREATE INDEX IF NOT EXISTS biker_connectivity_alerts_restaurant_time_idx ON biker_connectivity_alerts(restaurant_id,detected_at DESC);
+ `).then(()=>undefined).catch(e=>{connectivityTableReady=null;throw e;});
+ await connectivityTableReady;
+}
+app.post("/v1/biker/connectivity",auth,roles("biker"),async(req:any,res)=>{
+ const parsed=z.object({gpsEnabled:z.boolean()}).safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
+ await ensureConnectivityTable();
+ const shift=await pool.query("select s.id,s.restaurant_id from biker_shifts s where s.biker_user_id=$1 and s.status in ('active','end_requested') order by s.actual_started_at desc limit 1",[req.user.sub]);
+ if(!shift.rowCount)return res.status(409).json({error:"no_active_shift"});
+ await pool.query(`insert into biker_connectivity_status(biker_user_id,restaurant_id,shift_id,last_seen_at,gps_enabled,internet_state,last_gps_at,last_state,updated_at)
+ values($1,$2,$3,now(),$4,'online',CASE WHEN $4 THEN now() ELSE null END,CASE WHEN $4 THEN 'online' ELSE 'gps_off' END,now())
+ on conflict(biker_user_id) do update set restaurant_id=excluded.restaurant_id,shift_id=excluded.shift_id,last_seen_at=now(),gps_enabled=excluded.gps_enabled,internet_state='online',last_gps_at=CASE WHEN excluded.gps_enabled THEN now() ELSE biker_connectivity_status.last_gps_at END,last_state=CASE WHEN excluded.gps_enabled THEN 'online' ELSE 'gps_off' END,updated_at=now()`,
+ [req.user.sub,shift.rows[0].restaurant_id,shift.rows[0].id,parsed.data.gpsEnabled]);
+ res.json({ok:true});
+});
+app.get("/v1/restaurant/connectivity-alerts",auth,roles("restaurant"),async(req:any,res)=>{
+ const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
+ await ensureConnectivityTable();
+ const q=await pool.query("select a.*,u.full_name as biker_name from biker_connectivity_alerts a join users u on u.id=a.biker_user_id where a.restaurant_id=$1 order by a.detected_at desc limit 100",[restaurantId]);
+ res.json({alerts:q.rows});
+});
 app.get("/v1/restaurant/live-locations",auth,roles("restaurant"),async(req:any,res)=>{
  const restaurantId=await restaurantForOwner(req.user.sub);if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
  const q=await pool.query("select l.*,u.full_name as biker_name,p.photo_url from live_biker_locations l join users u on u.id=l.biker_user_id left join biker_profiles p on p.user_id=u.id join biker_shifts s on s.id=l.shift_id where l.restaurant_id=$1 and s.status in ('active','end_requested') order by l.recorded_at desc",[restaurantId]);
@@ -481,6 +528,21 @@ io.on("connection",async(socket)=>{
 // represented as absolute timestamptz instants in PostgreSQL.
 setInterval(async()=>{
  try{
+  await ensureConnectivityTable();
+  const offline=await pool.query(`select cs.*,u.full_name from biker_connectivity_status cs join users u on u.id=cs.biker_user_id join biker_shifts s on s.id=cs.shift_id where s.status in ('active','end_requested') and cs.last_seen_at<now()-interval '2 minutes' and cs.last_state<>'internet_lost'`);
+  for(const d of offline.rows){
+   await pool.query("update biker_connectivity_status set last_state='internet_lost',last_alerted_state='internet_lost',updated_at=now() where biker_user_id=$1",[d.biker_user_id]);
+   const a=await pool.query("insert into biker_connectivity_alerts(restaurant_id,biker_user_id,state,title,message) values($1,$2,'internet_lost',$3,$4) returning id",[d.restaurant_id,d.biker_user_id,'انقطع اتصال المندوب بالإنترنت',`المندوب ${d.full_name} لم يصل منه تحديث منذ أكثر من دقيقتين. آخر اتصال: ${new Date(d.last_seen_at).toLocaleString('ar-IQ',{timeZone:'Asia/Baghdad'})}`]);
+   const owner=await pool.query("select owner_user_id from restaurants where id=$1",[d.restaurant_id]);
+   if(owner.rowCount)await notifyUser(owner.rows[0].owner_user_id,'انقطاع الإنترنت عن مندوب',`المندوب ${d.full_name} منقطع منذ أكثر من دقيقتين.`,{type:'biker_connectivity',alertId:a.rows[0].id,state:'internet_lost',bikerId:d.biker_user_id});
+  }
+  const gpsOff=await pool.query(`select cs.*,u.full_name from biker_connectivity_status cs join users u on u.id=cs.biker_user_id join biker_shifts s on s.id=cs.shift_id where s.status in ('active','end_requested') and cs.gps_enabled=false and cs.last_seen_at>now()-interval '2 minutes' and cs.last_state<>'gps_off'`);
+  for(const d of gpsOff.rows){
+   await pool.query("update biker_connectivity_status set last_state='gps_off',last_alerted_state='gps_off',updated_at=now() where biker_user_id=$1",[d.biker_user_id]);
+   const a=await pool.query("insert into biker_connectivity_alerts(restaurant_id,biker_user_id,state,title,message) values($1,$2,'gps_off',$3,$4) returning id",[d.restaurant_id,d.biker_user_id,'تم إيقاف GPS',`المندوب ${d.full_name} أوقف خدمة الموقع أثناء الشفت.`]);
+   const owner=await pool.query("select owner_user_id from restaurants where id=$1",[d.restaurant_id]);
+   if(owner.rowCount)await notifyUser(owner.rows[0].owner_user_id,'تم إيقاف GPS للمندوب',`المندوب ${d.full_name} أوقف خدمة GPS.`,{type:'biker_connectivity',alertId:a.rows[0].id,state:'gps_off',bikerId:d.biker_user_id});
+  }
   const expired=await pool.query("update biker_shifts set status='ended',actual_ended_at=coalesce(actual_ended_at,scheduled_end) where status in ('scheduled','awaiting_start','active','end_requested') and scheduled_end<=now() returning id,biker_user_id");
   for(const shift of expired.rows){await pool.query("delete from live_biker_locations where biker_user_id=$1",[shift.biker_user_id]);await pool.query("update shift_end_requests set status='rejected',manager_note='انتهى وقت الشفت المجدول تلقائياً',decided_at=now() where shift_id=$1 and status='pending'",[shift.id]);io.to(`user:${shift.biker_user_id}`).emit('shift:expired',{shiftId:shift.id});}
   const due=await pool.query("update biker_shifts set status='awaiting_start' where status='scheduled' and scheduled_start<=now() and scheduled_end>now() returning id,biker_user_id");
