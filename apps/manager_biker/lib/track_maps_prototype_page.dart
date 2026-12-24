@@ -257,8 +257,6 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
       textHaloColor: '#ffffff',
       textHaloWidth: 2,
       textRotate: rotation,
-      textAllowOverlap: true,
-      textIgnorePlacement: true,
     );
     if (_driverSymbol == null) {
       _driverSymbol = await map.addSymbol(options);
@@ -423,10 +421,8 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
                 await _drawRoute(_destination!['point'] as LatLng);
               }
             },
-            onCameraMoveStarted: (reason) {
-              if (reason == CameraMoveReason.gesture && _following && mounted) {
-                setState(() => _following = false);
-              }
+            onCameraMoveStarted: () {
+              if (_following && mounted) setState(() => _following = false);
             },
             compassEnabled: true,
             rotateGesturesEnabled: true,
