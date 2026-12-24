@@ -321,7 +321,26 @@ app.post("/v1/biker/location",auth,roles("biker"),async(req:any,res)=>{
  io.to("restaurant:"+shift.rows[0].restaurant_id).emit("biker:location",location);
  res.json({location});
 });
+let bikerHistoryTableReady:Promise<void>|null=null;
+async function ensureBikerHistoryTable(){
+ if(!bikerHistoryTableReady)bikerHistoryTableReady=pool.query(`
+  CREATE TABLE IF NOT EXISTS biker_location_history(
+   id bigserial PRIMARY KEY,
+   restaurant_id uuid NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+   biker_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+   shift_id uuid NOT NULL REFERENCES biker_shifts(id) ON DELETE CASCADE,
+   latitude numeric(10,7) NOT NULL CHECK(latitude BETWEEN -90 AND 90),
+   longitude numeric(10,7) NOT NULL CHECK(longitude BETWEEN -180 AND 180),
+   speed_kmh numeric(6,2),accuracy_m numeric(7,2),
+   movement_state text NOT NULL DEFAULT 'unknown',
+   recorded_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS biker_location_history_driver_time_idx ON biker_location_history(restaurant_id,biker_user_id,recorded_at DESC);
+ `).then(()=>undefined).catch((e)=>{bikerHistoryTableReady=null;throw e;});
+ await bikerHistoryTableReady;
+}
 app.get("/v1/restaurant/bikers/:bikerId/route-history",auth,roles("restaurant"),async(req:any,res)=>{
+ await ensureBikerHistoryTable();
  const restaurantId=await restaurantForOwner(req.user.sub);
  if(!restaurantId)return res.status(403).json({error:"restaurant_not_configured"});
  const owned=await pool.query("select 1 from restaurant_bikers where restaurant_id=$1 and biker_user_id=$2 and active=true",[restaurantId,req.params.bikerId]);
