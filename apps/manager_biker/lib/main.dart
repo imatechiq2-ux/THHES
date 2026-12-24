@@ -741,6 +741,18 @@ class _ManagerPageState extends State<ManagerPage>{
     'residence_back':'بطاقة السكن - الوجه الخلفي',
   };
   Future<void> uploadEmployeeDocument(Map<String,dynamic> biker,String documentType)async{
+    String? cardNumber;
+    if(documentType.endsWith('_front')){
+      final number=TextEditingController();
+      final entered=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:Text(documentType.startsWith('national')?'رقم البطاقة الوطنية':'رقم بطاقة السكن'),
+        content:TextField(controller:number,keyboardType:TextInputType.text,decoration:const InputDecoration(labelText:'رقم البطاقة',hintText:'أدخل الرقم كما هو في الوثيقة')),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('متابعة'))],
+      ));
+      if(entered!=true||number.text.trim().isEmpty){number.dispose();return;}
+      cardNumber=number.text.trim();
+      number.dispose();
+    }
     final picked=await documentPicker.pickImage(source:ImageSource.gallery,imageQuality:88,maxWidth:2200);
     if(picked==null)return;
     try{
@@ -754,7 +766,7 @@ class _ManagerPageState extends State<ManagerPage>{
       });
       final response=await http.put(Uri.parse(up['uploadUrl']),headers:{'Content-Type':mime},body:bytes);
       if(response.statusCode<200||response.statusCode>=300)throw Exception('تعذر رفع صورة الوثيقة');
-      await api.request('POST','/v1/restaurant/bikers/${biker['id']}/documents',body:{'documentType':documentType,'storagePath':up['path']});
+      await api.request('POST','/v1/restaurant/bikers/${biker['id']}/documents',body:{'documentType':documentType,'storagePath':up['path'],'cardNumber':cardNumber});
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تم حفظ ${documentLabels[documentType]} بشكل خاص')));
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر حفظ الوثيقة: $e')));}
   }
@@ -771,7 +783,7 @@ class _ManagerPageState extends State<ManagerPage>{
         return Card(child:ListTile(
           leading:Icon(exists?Icons.verified_user:Icons.upload_file,color:exists?Colors.green:Colors.blue),
           title:Text(entry.value,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w700)),
-          subtitle:Text(exists?'تم رفع الوثيقة':'لم يتم رفعها بعد'),
+          subtitle:Text(exists?'تم رفع الوثيقة${found.first['card_number']==null?'':' • الرقم: ${found.first['card_number']}'}':'لم يتم رفعها بعد'),
           onTap:exists?()async{
             try{
               final signed=await api.request('POST','/v1/storage/download-url',body:{'path':found.first['storage_path']});
