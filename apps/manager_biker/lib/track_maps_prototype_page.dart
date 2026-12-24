@@ -396,8 +396,10 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
                 await _drawRoute(_destination!['point'] as LatLng);
               }
             },
-            onCameraMoveStarted: () {
-              if (_following && mounted) setState(() => _following = false);
+            onCameraMoveStarted: (reason) {
+              if (reason == CameraMoveReason.gesture && _following && mounted) {
+                setState(() => _following = false);
+              }
             },
             compassEnabled: true,
             rotateGesturesEnabled: true,
