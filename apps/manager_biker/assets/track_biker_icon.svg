@@ -1,16 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<defs>
- <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#102c25"/><stop offset="1" stop-color="#071510"/></linearGradient>
- <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a6f3c0"/><stop offset="1" stop-color="#29b66d"/></linearGradient>
-</defs>
-<rect x="20" y="20" width="472" height="472" rx="104" fill="url(#bg)"/>
-<path d="M104 96h152c91 0 140 42 140 112 0 43-20 73-58 91 49 15 76 48 76 94 0 78-58 123-155 123H104z" fill="none" stroke="url(#accent)" stroke-width="25" stroke-linejoin="round" transform="translate(0 -38) scale(.92)"/>
-<path d="M165 151h82c44 0 67 18 67 51 0 31-23 49-67 49h-82zm0 142h94c49 0 74 19 74 55 0 37-26 57-76 57h-92z" fill="#f4fff8"/>
-<g transform="translate(0 4)" fill="none" stroke="#f4fff8" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
- <circle cx="158" cy="405" r="36"/><circle cx="360" cy="405" r="36"/>
- <path d="M158 405l62-75 56 75h84l-55-87h-55l-30 43h-54"/>
- <path d="M273 318l25-30 38 5m-81-3 14-27 32 4"/>
-</g>
-<path d="M260 291l24-26 35 7-9 23-34 8z" fill="url(#accent)"/>
-<path d="M215 326l26-20 24 8-5 19-32 12z" fill="#f4fff8"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#101114"/><path d="M84 336h54l48-51 54 51h81" fill="none" stroke="#F47721" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/><circle cx="178" cy="351" r="35" fill="none" stroke="#fff" stroke-width="17"/><circle cx="322" cy="351" r="35" fill="none" stroke="#fff" stroke-width="17"/><path d="M205 112h95c78 0 123 36 123 96 0 49-30 81-82 91 52 8 83 37 83 81 0 12-2 23-6 33h-68c8-12 12-23 12-35 0-34-25-52-74-52h-73v87h-70V112h60zm10 58v99h79c37 0 57-16 57-49 0-33-20-50-58-50h-78z" fill="#fff"/><path d="M82 245h62M68 278h74" stroke="#F47721" stroke-width="15" stroke-linecap="round"/><path d="M367 91c-28 0-50 22-50 50 0 37 50 91 50 91s50-54 50-91c0-28-22-50-50-50z" fill="#F47721"/><circle cx="367" cy="141" r="16" fill="#101114"/></svg>
