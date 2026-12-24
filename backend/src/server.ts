@@ -491,7 +491,7 @@ app.post("/v1/biker/connectivity",auth,roles("biker"),async(req:any,res)=>{
  if(!shift.rowCount)return res.status(409).json({error:"no_active_shift"});
  await pool.query(`insert into biker_connectivity_status(biker_user_id,restaurant_id,shift_id,last_seen_at,gps_enabled,internet_state,last_gps_at,last_state,updated_at)
  values($1,$2,$3,now(),$4,'online',CASE WHEN $4 THEN now() ELSE null END,'online',now())
- on conflict(biker_user_id) do update set restaurant_id=excluded.restaurant_id,shift_id=excluded.shift_id,last_seen_at=now(),gps_enabled=excluded.gps_enabled,internet_state='online',last_gps_at=CASE WHEN excluded.gps_enabled THEN now() ELSE biker_connectivity_status.last_gps_at END,updated_at=now()`,
+ on conflict(biker_user_id) do update set restaurant_id=excluded.restaurant_id,shift_id=excluded.shift_id,last_seen_at=now(),gps_enabled=excluded.gps_enabled,internet_state='online',last_gps_at=CASE WHEN excluded.gps_enabled THEN now() ELSE biker_connectivity_status.last_gps_at END,last_state=CASE WHEN excluded.gps_enabled THEN 'online' ELSE biker_connectivity_status.last_state END,updated_at=now()`,
  [req.user.sub,shift.rows[0].restaurant_id,shift.rows[0].id,parsed.data.gpsEnabled]);
  res.json({ok:true});
 });
