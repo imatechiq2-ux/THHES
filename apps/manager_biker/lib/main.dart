@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -173,6 +174,93 @@ const driverWarningChannel = AndroidNotificationChannel('track_driver_warnings_v
 final ValueNotifier<Map<String,String>?> driverWarningBanner = ValueNotifier(null);
 Timer? _driverWarningHideTimer;
 Timer? _driverWarningSoundTimer;
+
+final ValueNotifier<String?> _diagnosticLastError = ValueNotifier<String?>(null);
+
+String _diagnosticErrorText(Object error, StackTrace? stackTrace) {
+  final lines = (stackTrace?.toString() ?? 'Stack trace unavailable')
+      .split('\n')
+      .take(15)
+      .join('\n');
+  return '${error.runtimeType}: $error\n\nFirst 15 stack trace lines:\n$lines';
+}
+
+void _recordDiagnosticError(Object error, StackTrace? stackTrace) {
+  final report = _diagnosticErrorText(error, stackTrace);
+  _diagnosticLastError.value = report;
+  debugPrint('TRACK_DIAGNOSTIC_ERROR\\n$report');
+}
+
+class DiagnosticErrorScreen extends StatelessWidget {
+  final String errorText;
+  const DiagnosticErrorScreen({super.key, required this.errorText});
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: const Color(0xffeeeeee),
+    child: SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Icon(Icons.error_outline, color: Colors.red, size: 48),
+            const SizedBox(height: 10),
+            const Text('حدث خطأ داخل Track Manager',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  border: Border.all(color: Colors.red.shade200),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: SingleChildScrollView(
+                  child: SelectableText(errorText,
+                    style: const TextStyle(fontSize: 12, color: Colors.black87)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () => Clipboard.setData(ClipboardData(text: errorText)),
+              icon: const Icon(Icons.copy),
+              label: const Text('نسخ رسالة الخطأ'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () {
+                _diagnosticLastError.value = null;
+                runApp(const TrackApp());
+              },
+              icon: const Icon(Icons.refresh),
+              label: const Text('إعادة المحاولة'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+void _installDiagnosticErrorHandlers() {
+  ErrorWidget.builder = (details) {
+    final report = _diagnosticErrorText(details.exception, details.stack);
+    _diagnosticLastError.value = report;
+    return DiagnosticErrorScreen(errorText: report);
+  };
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    _recordDiagnosticError(details.exception, details.stack);
+  };
+  PlatformDispatcher.instance.onError = (error, stackTrace) {
+    _recordDiagnosticError(error, stackTrace);
+    return true;
+  };
+}
+
 String? _lastDriverWarningId;
 void showDriverWarningBanner({required String title,required String body,String? id}) {
  if (id != null && id == _lastDriverWarningId) return;
@@ -192,6 +280,7 @@ void showDriverWarningBanner({required String title,required String body,String?
 }
 Future<void> main() async {
  WidgetsFlutterBinding.ensureInitialized();
+ _installDiagnosticErrorHandlers();
  tzdata.initializeTimeZones();
 
  // Show the application immediately. Optional platform services must not
@@ -269,7 +358,42 @@ class TrackApp extends StatelessWidget {
           cardTheme:CardThemeData(color:const Color(0xff1b2732),elevation:1,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18))),
         ),
         builder:(context,child)=>Stack(children:[
+
           child??const SizedBox.shrink(),
+          Positioned(left:12,right:12,bottom:12,child:ValueListenableBuilder<String?>(
+            valueListenable:_diagnosticLastError,
+            builder:(context,error,_) {
+              if(error==null)return const SizedBox.shrink();
+              return Material(
+                elevation:8,
+                borderRadius:BorderRadius.circular(12),
+                color:Colors.red.shade50,
+                child:Padding(
+                  padding:const EdgeInsets.all(10),
+                  child:Column(
+                    mainAxisSize:MainAxisSize.min,
+                    crossAxisAlignment:CrossAxisAlignment.stretch,
+                    children:[
+                      const Text('تم التقاط خطأ في التطبيق',
+                        style:TextStyle(fontWeight:FontWeight.bold,color:Colors.red)),
+                      Text(error,maxLines:4,overflow:TextOverflow.ellipsis,
+                        style:const TextStyle(fontSize:10,color:Colors.black87)),
+                      Row(children:[
+                        TextButton.icon(
+                          onPressed:()=>Clipboard.setData(ClipboardData(text:error)),
+                          icon:const Icon(Icons.copy),label:const Text('نسخ')),
+                        const Spacer(),
+                        TextButton(
+                          onPressed:()=>_diagnosticLastError.value=null,
+                          child:const Text('إخفاء')),
+                      ]),
+                    ],
+                  ),
+                ),
+              );
+            },
+          )),
+
           Positioned(top:MediaQuery.of(context).padding.top+8,left:12,right:12,child:ValueListenableBuilder<Map<String,String>?>(valueListenable:driverWarningBanner,builder:(context,warning,_) {
             if(warning==null)return const SizedBox.shrink();
             return Material(color:Colors.transparent,child:InkWell(
