@@ -1324,7 +1324,6 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
     }catch(e){if(mounted)setState(()=>{gpsFixAvailable=false,message='تعذر تحديد موقعك: $e'});}
   }
   Future<void> beginGps()async{
-    localGps?.cancel();localGps=null;
     if(!await Geolocator.isLocationServiceEnabled()){
       await sendConnectivityStatus();
       if(mounted)setState(()=>message='فعّل خدمة الموقع GPS أولاً.');
@@ -1341,8 +1340,10 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
     if(permission!=LocationPermission.always){
       if(mounted)setState(()=>message='للتتبع عند إغلاق الشاشة، افتح إعدادات التطبيق واختر الموقع: السماح طوال الوقت، ثم ارجع واضغط إعادة تفعيل GPS.');
       await Geolocator.openAppSettings();
+      if(mounted)await _startLocalGps();
       return;
     }
+    localGps?.cancel();localGps=null;
     gps?.cancel();
     final LocationSettings settings=defaultTargetPlatform==TargetPlatform.android
       ? AndroidSettings(
