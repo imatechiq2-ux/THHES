@@ -115,6 +115,56 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
     }
   }
 
+  Future<Map<String, dynamic>?> _chooseRoute(
+    List<Map<String, dynamic>> routes,
+  ) async {
+    if (routes.length == 1) return routes.first;
+    return showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'اختر مسار الرحلة',
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(height: 8),
+              ...routes.asMap().entries.map((entry) {
+                final route = entry.value;
+                final distance = ((route['distance'] as num?) ?? 0).toDouble();
+                final duration = ((route['duration'] as num?) ?? 0).toDouble();
+                final minutes = (duration / 60).ceil();
+                final km = (distance / 1000).toStringAsFixed(1);
+                final label = entry.key == 0 ? 'المسار المقترح' : 'مسار بديل ${entry.key}';
+                return Card(
+                  child: ListTile(
+                    leading: Icon(
+                      entry.key == 0 ? Icons.route_rounded : Icons.alt_route_rounded,
+                      color: const Color(0xff1675d1),
+                    ),
+                    title: Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
+                    subtitle: Text('$km كم • $minutes دقيقة تقريباً'),
+                    trailing: const Icon(Icons.chevron_left_rounded),
+                    onTap: () => Navigator.pop(ctx, route),
+                  ),
+                );
+              }),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إلغاء'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _buildRoute({bool announce = true}) async {
     if (current == null || destination == null) return;
     setState(() => busy = true);
@@ -131,7 +181,8 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       final routes = List<Map<String, dynamic>>.from(data['routes'] ?? []);
       if (routes.isEmpty) throw Exception('لا يوجد مسار قيادة متاح لهذه الوجهة.');
-      final r = routes.first;
+      final r = await _chooseRoute(routes);
+      if (r == null || !mounted) return;
       final geometry = Map<String, dynamic>.from(r['geometry']);
       final coords = List<List<dynamic>>.from(geometry['coordinates'] ?? []);
       final points = coords.map((c) => LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble())).toList();
