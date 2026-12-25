@@ -67,6 +67,14 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
             current = p;
             _guide(p);
             _checkReroute(p);
+            // Keep the driver centered and orient the map in the direction
+            // of travel while navigation is active.
+            if (navigating) {
+              map.move(LatLng(p.latitude, p.longitude), 17);
+              if (p.heading.isFinite && p.heading >= 0 && p.speed >= 1.2) {
+                map.rotate(360 - p.heading);
+              }
+            }
             if (mounted) setState(() {});
           });
     } catch (e) {
