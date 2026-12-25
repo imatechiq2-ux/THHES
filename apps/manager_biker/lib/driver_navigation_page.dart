@@ -240,9 +240,6 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
     if (nearest > 100) {
       lastReroute = now;
       await _buildRoute(announce: false, askForRouteChoice: false);
-      if (mounted && navigating) {
-        await tts.speak('تم تحديث المسار تلقائياً. تابع الطريق بحذر.');
-      }
     }
   }
 
