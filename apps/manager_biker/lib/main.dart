@@ -1303,7 +1303,7 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
     }catch(_){}
   }
   Future<void> _startLocalGps()async{
-    if(localGps!=null||gps!=null||currentPosition!=null)return;
+    if(localGps!=null||gps!=null)return;
     try{
       if(!await Geolocator.isLocationServiceEnabled()){
         if(mounted)setState(()=>{gpsFixAvailable=false,message='فعّل خدمة الموقع GPS لعرض موقعك على الخريطة.'});
