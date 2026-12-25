@@ -26,6 +26,8 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
   List<Map<String, dynamic>> steps = [];
   double? distanceMeters, durationSeconds;
   int nextStep = 0;
+  String? _nextInstruction;
+  double? _nextInstructionMeters;
   bool busy = false, navigating = false, locating = true;
   DateTime? lastReroute;
   int _offRouteReadings = 0;
@@ -268,13 +270,23 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
     final loc = List<num>.from(maneuver['location'] ?? []);
     if (loc.length < 2) return;
     final meters = Geolocator.distanceBetween(p.latitude, p.longitude, loc[1].toDouble(), loc[0].toDouble());
+    final voices = List<Map<String, dynamic>>.from(steps[nextStep]['voiceInstructions'] ?? []);
+    final instruction = voices.isNotEmpty
+        ? (voices.first['announcement'] ?? 'تابع الطريق').toString()
+        : (maneuver['instruction'] ?? 'تابع الطريق').toString();
+    _nextInstruction = instruction;
+    _nextInstructionMeters = meters;
     if (meters < 65) {
-      final voices = List<Map<String, dynamic>>.from(steps[nextStep]['voiceInstructions'] ?? []);
-      final instruction = voices.isNotEmpty
-          ? (voices.first['announcement'] ?? 'تابع الطريق').toString()
-          : (maneuver['instruction'] ?? 'تابع الطريق').toString();
       nextStep++;
       await tts.speak(instruction);
+      if (nextStep < steps.length) {
+        final nextManeuver = Map<String, dynamic>.from(steps[nextStep]['maneuver'] ?? {});
+        _nextInstruction = (nextManeuver['instruction'] ?? 'تابع الطريق').toString();
+        _nextInstructionMeters = null;
+      } else {
+        _nextInstruction = 'وصلت إلى وجهتك';
+        _nextInstructionMeters = 0;
+      }
     }
   }
 
@@ -307,6 +319,7 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
       _displayPosition = current == null ? null : LatLng(current!.latitude, current!.longitude);
       _offRouteReadings = 0;
       distanceMeters = null; durationSeconds = null; nextStep = 0;
+      _nextInstruction = null; _nextInstructionMeters = null;
     });
   }
 
@@ -338,6 +351,20 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
           ),
           if (busy) const LinearProgressIndicator(),
           if (error != null) Align(alignment: Alignment.centerRight, child: Text(error!, style: const TextStyle(color: Colors.red))),
+          if (navigating && _nextInstruction != null)
+            Card(
+              margin: const EdgeInsets.only(top: 8),
+              child: ListTile(
+                leading: const Icon(Icons.turn_right_rounded, color: Color(0xff1675d1), size: 30),
+                title: Text(_nextInstruction!, maxLines: 2, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text(_nextInstructionMeters == null
+                    ? 'التوجيه التالي'
+                    : _nextInstructionMeters! < 1000
+                        ? 'بعد ' + _nextInstructionMeters!.round().toString() + ' متر'
+                        : 'بعد ' + (_nextInstructionMeters! / 1000).toStringAsFixed(1) + ' كم'),
+              ),
+            ),
           if (navigating) const Align(alignment: Alignment.centerRight, child: Text('الإرشاد الصوتي باللغة العربية مفعّل', style: TextStyle(color: Color(0xff1675d1), fontWeight: FontWeight.w700))),
         ])),
         Expanded(child: Stack(children: [
