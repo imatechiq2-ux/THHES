@@ -1388,6 +1388,7 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
     final photo=(profile?['photo_url']??'').toString();
     final photoOk=photo.startsWith('https://');
     final unread=alerts.where((a)=>a['acknowledged_at']==null).toList();
+    unread.sort((a,b)=>(b['created_at']??'').toString().compareTo((a['created_at']??'').toString()));
     final latestUnread=unread.isEmpty?null:unread.first;
     final speed=currentPosition==null?null:currentPosition!.speed*3.6;
     final motion=motionStatusFor(state:trafficState,speedKmh:speed);
@@ -1556,7 +1557,7 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
         const Divider(height:1),
         ListTile(leading:const Icon(Icons.settings_outlined),title:const Text('إعدادات التطبيق'),onTap:()=>showAppSettings(context)),
         const Divider(height:1),
-        ListTile(leading:const Icon(Icons.tune_rounded),title:const Text('المظهر واللغة'),onTap:()=>Scaffold.of(context).openDrawer()),
+        Builder(builder:(drawerContext)=>ListTile(leading:const Icon(Icons.tune_rounded),title:const Text('المظهر واللغة'),onTap:()=>Scaffold.of(drawerContext).openDrawer())),
         const Divider(height:1),
         ListTile(leading:const Icon(Icons.logout_rounded,color:Colors.red),title:const Text('تسجيل الخروج',style:TextStyle(color:Colors.red)),onTap:()async{await clearSession();if(mounted)Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=>const LoginPage()),(route)=>false);}),
       ])),
