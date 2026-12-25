@@ -165,7 +165,7 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
     );
   }
 
-  Future<void> _buildRoute({bool announce = true}) async {
+  Future<void> _buildRoute({bool announce = true, bool askForRouteChoice = true}) async {
     if (current == null || destination == null) return;
     setState(() => busy = true);
     try {
@@ -181,7 +181,17 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       final routes = List<Map<String, dynamic>>.from(data['routes'] ?? []);
       if (routes.isEmpty) throw Exception('لا يوجد مسار قيادة متاح لهذه الوجهة.');
-      final r = await _chooseRoute(routes);
+      final Map<String, dynamic>? r;
+      if (askForRouteChoice) {
+        r = await _chooseRoute(routes);
+      } else {
+        // During automatic rerouting, avoid interrupting the rider with a
+        // modal. Select the route with the shortest reported travel time.
+        routes.sort((a, b) =>
+            ((a['duration'] as num?) ?? double.infinity)
+                .compareTo((b['duration'] as num?) ?? double.infinity));
+        r = routes.first;
+      }
       if (r == null || !mounted) return;
       final geometry = Map<String, dynamic>.from(r['geometry']);
       final coords = List<List<dynamic>>.from(geometry['coordinates'] ?? []);
@@ -227,7 +237,13 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
       final d = Geolocator.distanceBetween(p.latitude, p.longitude, point.latitude, point.longitude);
       if (d < nearest) nearest = d;
     }
-    if (nearest > 100) { lastReroute = now; await _buildRoute(); }
+    if (nearest > 100) {
+      lastReroute = now;
+      await _buildRoute(announce: false, askForRouteChoice: false);
+      if (mounted && navigating) {
+        await tts.speak('تم تحديث المسار تلقائياً. تابع الطريق بحذر.');
+      }
+    }
   }
 
   Future<void> _stop() async {
