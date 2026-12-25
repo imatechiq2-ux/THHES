@@ -27,6 +27,7 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
   int nextStep = 0;
   bool busy = false, navigating = false, locating = true;
   DateTime? lastReroute;
+  int _offRouteReadings = 0;
   String? error;
 
   @override
@@ -237,8 +238,15 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
       final d = Geolocator.distanceBetween(p.latitude, p.longitude, point.latitude, point.longitude);
       if (d < nearest) nearest = d;
     }
-    if (nearest > 100) {
+    // Require consecutive accurate fixes outside the route to avoid GPS drift.
+    if (nearest > 90) {
+      _offRouteReadings++;
+    } else {
+      _offRouteReadings = 0;
+    }
+    if (_offRouteReadings >= 3) {
       lastReroute = now;
+      _offRouteReadings = 0;
       await _buildRoute(announce: false, askForRouteChoice: false);
     }
   }
@@ -247,6 +255,7 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
     await tts.stop();
     if (mounted) setState(() {
       navigating = false; route = []; steps = []; destination = null;
+      _offRouteReadings = 0;
       distanceMeters = null; durationSeconds = null; nextStep = 0;
     });
   }
