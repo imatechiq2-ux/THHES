@@ -815,6 +815,7 @@ class _ManagerPageState extends State<ManagerPage>{
 
   Widget _managerMap(List<LiveDriver> drivers) {
     return TrackMapsLiveMap(
+      mapboxToken: mapboxAccessToken,
       drivers: [
         for (final driver in drivers)
           if (driver.lat != null && driver.lng != null)
