@@ -1268,14 +1268,14 @@ class _ChatPageState extends State<ChatPage>{
 class BikerPage extends StatefulWidget {const BikerPage({super.key});@override State<BikerPage> createState()=>_BikerPageState();}
 class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
   final MapController mapController=MapController();
-  Map<String,dynamic>? shift;Map<String,dynamic>? profile;List<Map<String,dynamic>> alerts=[];String trafficState='unknown';StreamSubscription<Position>? gps;StreamSubscription<ServiceStatus>? locationServiceStatus;io.Socket? socket;String message='';bool busy=false;Timer? connectivityTimer;DateTime? lastGpsSuccess;bool gpsConnected=false;Position? currentPosition;
-  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:alert',(data){if(data is Map){final alert=Map<String,dynamic>.from(data);if(mounted){setState(()=>alerts=[alert,...alerts.where((a)=>a['id']!=alert['id'])]);showDriverWarningBanner(title:(alert['title']??'تحذير من مدير المطعم').toString(),body:(alert['message']??'').toString(),id:alert['id']?.toString());}}});socket!.on('shift:end_decision',(data){if(data is Map&&data['decision']=='approved'){gps?.cancel();gps=null;}loadProfile();loadShift();});socket!.on('shift:due',(_)=>loadShift());socket!.on('shift:expired',(_){gps?.cancel();gps=null;loadShift();});locationServiceStatus=Geolocator.getServiceStatusStream().listen((status){if(status==ServiceStatus.disabled){gps?.cancel();gps=null;if(mounted)setState(()=>{gpsConnected=false,message='تم إيقاف خدمة GPS؛ جارٍ إبلاغ الإدارة.'});sendConnectivityStatus(gpsEnabled:false);}else{sendConnectivityStatus(gpsEnabled:true);if(shift!=null&&['active','end_requested'].contains(shift!['status'])&&gps==null)beginGps();}},onError:(_)=>sendConnectivityStatus());loadShift();loadProfile();connectivityTimer=Timer.periodic(const Duration(seconds:10),(_)=>sendConnectivityStatus());}
-  Future<void> loadShift()async{try{final d=await api.request('GET','/v1/biker/shift');final a=await api.request('GET','/v1/biker/alerts');if(mounted)setState(()=>{shift=d['shift'],alerts=List<Map<String,dynamic>>.from(a['alerts'])});if(d['shift']!=null&&['active','end_requested'].contains(d['shift']['status'])&&gps==null){await beginGps();}}catch(e){if(mounted)setState(()=>message=e.toString());}}
+  Map<String,dynamic>? shift;Map<String,dynamic>? profile;List<Map<String,dynamic>> alerts=[];String trafficState='unknown';StreamSubscription<Position>? gps;StreamSubscription<Position>? localGps;StreamSubscription<ServiceStatus>? locationServiceStatus;io.Socket? socket;String message='';bool busy=false;Timer? connectivityTimer;DateTime? lastGpsSuccess;bool gpsConnected=false;bool gpsFixAvailable=false;Position? currentPosition;
+  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:alert',(data){if(data is Map){final alert=Map<String,dynamic>.from(data);if(mounted){setState(()=>alerts=[alert,...alerts.where((a)=>a['id']!=alert['id'])]);showDriverWarningBanner(title:(alert['title']??'تحذير من مدير المطعم').toString(),body:(alert['message']??'').toString(),id:alert['id']?.toString());}}});socket!.on('shift:end_decision',(data){if(data is Map&&data['decision']=='approved'){gps?.cancel();gps=null;}loadProfile();loadShift();});socket!.on('shift:due',(_)=>loadShift());socket!.on('shift:expired',(_){gps?.cancel();gps=null;loadShift();});locationServiceStatus=Geolocator.getServiceStatusStream().listen((status){if(status==ServiceStatus.disabled){gps?.cancel();gps=null;localGps?.cancel();localGps=null;gpsFixAvailable=false;if(mounted)setState(()=>{gpsConnected=false,message='تم إيقاف خدمة GPS؛ جارٍ إبلاغ الإدارة.'});sendConnectivityStatus(gpsEnabled:false);}else{sendConnectivityStatus(gpsEnabled:true);if(shift!=null&&['active','end_requested'].contains(shift!['status'])&&gps==null)beginGps();else if((shift==null||!['active','end_requested'].contains(shift!['status']))&&localGps==null)_startLocalGps();}},onError:(_)=>sendConnectivityStatus());loadShift();loadProfile();connectivityTimer=Timer.periodic(const Duration(seconds:10),(_)=>sendConnectivityStatus());}
+  Future<void> loadShift()async{try{final d=await api.request('GET','/v1/biker/shift');final a=await api.request('GET','/v1/biker/alerts');if(mounted)setState(()=>{shift=d['shift'],alerts=List<Map<String,dynamic>>.from(a['alerts'])});if(d['shift']!=null&&['active','end_requested'].contains(d['shift']['status'])){if(gps==null)await beginGps();}else{await _startLocalGps();}}catch(e){if(mounted)setState(()=>message=e.toString());}}
   Future<void> sendConnectivityStatus({bool? gpsEnabled})async{
     if(shift==null||!['active','end_requested'].contains(shift!['status']))return;
     try{final enabled=gpsEnabled??await Geolocator.isLocationServiceEnabled();await api.request('POST','/v1/biker/connectivity',body:{'gpsEnabled':enabled});}catch(_){}
   }
-  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed){sendConnectivityStatus();if(shift!=null&&['active','end_requested'].contains(shift!['status'])&&gps==null)beginGps();}}
+  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed){sendConnectivityStatus();if(shift!=null&&['active','end_requested'].contains(shift!['status'])&&gps==null)beginGps();else if((shift==null||!['active','end_requested'].contains(shift!['status']))&&localGps==null)_startLocalGps();}}
   Future<void> loadProfile()async{try{final d=await api.request('GET','/v1/biker/profile');if(mounted)setState(()=>profile=Map<String,dynamic>.from(d['profile']));}catch(_){}}
   Future<void> editProfile()async{final photo=TextEditingController(text:profile?['photo_url']??'');final plate=TextEditingController(text:profile?['plate_number']??'');final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('الملف الشخصي'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:photo,decoration:const InputDecoration(labelText:'رابط الصورة الشخصية (HTTPS)')),TextField(controller:plate,decoration:const InputDecoration(labelText:'رقم لوحة المركبة'))]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('حفظ'))]));if(ok==true){try{final d=await api.request('POST','/v1/biker/profile',body:{'photoUrl':photo.text.trim().isEmpty?null:photo.text.trim(),'plateNumber':plate.text.trim().isEmpty?null:plate.text.trim()});if(mounted)setState(()=>profile=Map<String,dynamic>.from(d['profile']));}catch(e){if(mounted)setState(()=>message=e.toString());}}}
   Future<void> start()async{if(shift==null)return;try{await api.request('POST','/v1/biker/shifts/${shift!['id']}/start');await loadShift();}catch(e){if(mounted)setState(()=>message=e.toString());}}
@@ -1302,7 +1302,29 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
       await secureStore.write(key:'track_pending_locations',value:jsonEncode(remaining));
     }catch(_){}
   }
+  Future<void> _startLocalGps()async{
+    if(localGps!=null||gps!=null||currentPosition!=null)return;
+    try{
+      if(!await Geolocator.isLocationServiceEnabled()){
+        if(mounted)setState(()=>{gpsFixAvailable=false,message='فعّل خدمة الموقع GPS لعرض موقعك على الخريطة.'});
+        return;
+      }
+      var permission=await Geolocator.checkPermission();
+      if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
+      if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever){
+        if(mounted)setState(()=>message='اسمح للتطبيق بالوصول إلى الموقع لعرض موقعك على الخريطة.');
+        return;
+      }
+      final first=await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high));
+      if(!mounted)return;
+      setState(()=>{currentPosition=first,gpsFixAvailable=true});
+      localGps=Geolocator.getPositionStream(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high,distanceFilter:0)).listen((p){
+        if(mounted)setState(()=>{currentPosition=p,gpsFixAvailable=true});
+      },onError:(e){if(mounted)setState(()=>{gpsFixAvailable=false,message='تعذر قراءة GPS: $e'});});
+    }catch(e){if(mounted)setState(()=>{gpsFixAvailable=false,message='تعذر تحديد موقعك: $e'});}
+  }
   Future<void> beginGps()async{
+    localGps?.cancel();localGps=null;
     if(!await Geolocator.isLocationServiceEnabled()){
       await sendConnectivityStatus();
       if(mounted)setState(()=>message='فعّل خدمة الموقع GPS أولاً.');
@@ -1345,10 +1367,10 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
           'heading':p.heading,'accuracyM':p.accuracy
         });
         final live=Map<String,dynamic>.from(gpsReply['location']??{});
-        if(mounted)setState(()=>{lastGpsSuccess=DateTime.now(),gpsConnected=true,currentPosition=p,trafficState=(live['traffic_state']??'unknown').toString(),message='تم إرسال الموقع إلى الخادم بنجاح.'});
+        if(mounted)setState(()=>{lastGpsSuccess=DateTime.now(),gpsConnected=true,gpsFixAvailable=true,currentPosition=p,trafficState=(live['traffic_state']??'unknown').toString(),message='تم إرسال الموقع إلى الخادم بنجاح.'});
       }catch(e){
         await queueOfflineLocation(p);
-        if(mounted)setState(()=>{gpsConnected=false,message='تم حفظ الموقع مؤقتاً؛ سيُرسل عند عودة الاتصال.'});
+        if(mounted)setState(()=>{gpsConnected=false,gpsFixAvailable=true,currentPosition=p,message='تم حفظ الموقع مؤقتاً؛ سيُرسل عند عودة الاتصال.'});
       }
     },onError:(e){if(mounted)setState(()=>message='تعذر قراءة GPS: $e');});
     await sendConnectivityStatus();
@@ -1356,7 +1378,8 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
   }
   Future<void> acknowledgeAlert(String id)async{try{await api.request('POST','/v1/biker/alerts/$id/acknowledge');if(mounted)setState(()=>alerts=alerts.map((a)=>a['id']==id?{...a,'acknowledged_at':DateTime.now().toIso8601String()}:a).toList());}catch(e){if(mounted)setState(()=>message=e.toString());}}
   Future<void> requestEnd()async{if(shift==null)return;setState(()=>busy=true);try{await api.request('POST','/v1/biker/shifts/${shift!['id']}/end-request',body:{});setState(()=>message='تم إرسال طلب إنهاء الشفت، انتظر موافقة المدير.');await loadShift();}catch(e){setState(()=>message=e.toString());}finally{setState(()=>busy=false);}}
-  @override void dispose(){WidgetsBinding.instance.removeObserver(this);connectivityTimer?.cancel();locationServiceStatus?.cancel();gps?.cancel();socket?.dispose();super.dispose();}
+  @override void dispose(){WidgetsBinding.instance.removeObserver(this);connectivityTimer?.cancel();locationServiceStatus?.cancel();gps?.cancel();localGps?.cancel();socket?.dispose();super.dispose();}
+  String shiftStatusLabel(String status)=>switch(status){'scheduled'=>'مجدول','awaiting_start'=>'بانتظار البدء','active'=>'نشط','end_requested'=>'طلب إنهاء الشفت','completed'=>'مكتمل','cancelled'=>'ملغي',_=>status};
   @override Widget build(BuildContext context){
     final active=shift!=null&&['active','end_requested'].contains(shift!['status']);
     final photo=(profile?['photo_url']??'').toString();
@@ -1396,14 +1419,14 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
           const SizedBox(height:14),
           Row(children:[
             Expanded(child:Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(17)),child:Column(children:[
-              Icon(active?Icons.gps_fixed:Icons.gps_not_fixed,color:gpsConnected?Colors.green:Colors.orange,size:25),
-              const SizedBox(height:5),Text(gpsConnected?'متصل':'غير متصل',style:const TextStyle(fontWeight:FontWeight.w900)),
-              const Text('حالة GPS',style:TextStyle(fontSize:11,color:Colors.black54)),
+              Icon(gpsFixAvailable?Icons.gps_fixed:Icons.gps_not_fixed,color:gpsFixAvailable?Colors.green:Colors.orange,size:25),
+              const SizedBox(height:5),Text(gpsFixAvailable?'متصل':'غير متصل',style:const TextStyle(fontWeight:FontWeight.w900,color:Color(0xff17231d))),
+              const Text('حالة GPS',style:TextStyle(fontSize:12,color:Color(0xff34443b))),
             ]))),
             const SizedBox(width:9),
             Expanded(child:Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(17)),child:Column(children:[
               const Icon(Icons.schedule_rounded,color:Color(0xffa84b12),size:25),
-              const SizedBox(height:5),Text(shift==null?'—':shift!['status'].toString(),style:const TextStyle(fontWeight:FontWeight.w900)),
+              const SizedBox(height:5),Text(shift==null?'—':shiftStatusLabel(shift!['status'].toString()),style:const TextStyle(fontWeight:FontWeight.w900,color:Color(0xff17231d))),
               const Text('حالة الشفت',style:TextStyle(fontSize:11,color:Colors.black54)),
             ]))),
             const SizedBox(width:9),
@@ -1414,14 +1437,19 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
             ]))),
           ]),
           const SizedBox(height:20),
-          if(shift==null)Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(18)),child:Text(message.isEmpty?'لا يوجد شفت حالي.':message,textAlign:TextAlign.center))
+          if(shift==null)...[
+            Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(18)),child:Text(message.isEmpty?'لا يوجد شفت حالي.':message,textAlign:TextAlign.center,style:const TextStyle(color:Color(0xff24352c),fontWeight:FontWeight.w600))),
+            const SizedBox(height:10),
+            Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('موقعي المباشر',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),TextButton.icon(onPressed:_startLocalGps,icon:const Icon(Icons.my_location),label:const Text('تحديث GPS'))]),
+            if(currentPosition!=null)Container(height:270,clipBehavior:Clip.antiAlias,decoration:BoxDecoration(borderRadius:BorderRadius.circular(20)),child:TrackMapsLiveMap(drivers:[TrackMapLiveDriver(id:'self',name:(profile?['full_name']??api.user?['full_name']??'السائق').toString(),latitude:currentPosition!.latitude,longitude:currentPosition!.longitude,status:'موقعك على هذا الجهاز فقط',speedKmh:(currentPosition!.speed*3.6).clamp(0,300),heading:currentPosition!.heading,color:const Color(0xff16834a))])) else Container(height:170,decoration:BoxDecoration(color:const Color(0xffe5ece8),borderRadius:BorderRadius.circular(20)),child:Center(child:Text('بانتظار تحديد موقع GPS...',style:const TextStyle(color:Color(0xff26382e),fontWeight:FontWeight.w600)))),
+          ]
           else ...[
             Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(18),border:Border.all(color:const Color(0xffdce9df))),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               const Text('تفاصيل الشفت',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
               const SizedBox(height:8),
               Text(shift!['restaurant_name']??'المطعم',style:const TextStyle(fontSize:16,fontWeight:FontWeight.bold)),
               const SizedBox(height:4),
-              Text('من ${baghdadDisplay(shift!['scheduled_start'])} إلى ${baghdadDisplay(shift!['scheduled_end'])}',style:const TextStyle(color:Colors.black54)),
+              Text('من ${baghdadDisplay(shift!['scheduled_start'])} إلى ${baghdadDisplay(shift!['scheduled_end'])}',style:const TextStyle(color:Color(0xff34443b),fontWeight:FontWeight.w600)),
             ])),
             const SizedBox(height:16),
             FilledButton.tonalIcon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DriverNavigationPage(mapboxToken:mapboxAccessToken))),icon:const Icon(Icons.navigation_rounded),label:const Text('فتح الملاحة واختيار الوجهة')),
@@ -1455,7 +1483,7 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
                 ]),
               ])),
             ),
-            if(message.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(message,style:const TextStyle(color:Colors.black54))),
+            if(message.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(message,style:const TextStyle(color:Color(0xff34443b)))),
             const SizedBox(height:12),
             if(shift!['status']=='awaiting_start')FilledButton(onPressed:start,child:const Text('بدء الشفت والتتبع')),
             if(shift!['status']=='scheduled')const Center(child:Text('ينتظر موعد بداية الشفت')),
