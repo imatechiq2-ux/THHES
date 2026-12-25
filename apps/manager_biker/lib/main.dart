@@ -798,11 +798,15 @@ class _ManagerPageState extends State<ManagerPage>{
       location ??= biker['recorded_at'] != null ? biker : null;
       final rawLat = location?['latitude'] ?? biker['latitude'];
       final rawLng = location?['longitude'] ?? biker['longitude'];
+      final rawHeading = location?['heading'] ?? biker['heading'];
+      final heading = rawHeading is num
+          ? rawHeading.toDouble()
+          : double.tryParse(rawHeading?.toString() ?? '') ?? 0.0;
       return LiveDriver(
         info: _driverForBiker(biker),
         id: id ?? '',
         avatarUrl: (location?['photo_url'] ?? biker['photo_url'])?.toString(),
-        heading: ((location?['heading'] ?? biker['heading']) as num?)?.toDouble() ?? 0,
+        heading: heading,
         lat: rawLat is num ? rawLat.toDouble() : double.tryParse(rawLat?.toString() ?? ''),
         lng: rawLng is num ? rawLng.toDouble() : double.tryParse(rawLng?.toString() ?? ''),
       );
