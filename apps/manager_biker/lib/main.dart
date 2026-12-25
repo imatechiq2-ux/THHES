@@ -1467,7 +1467,7 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
             ]),
             if(currentPosition!=null)Container(height:270,clipBehavior:Clip.antiAlias,decoration:BoxDecoration(borderRadius:BorderRadius.circular(20)),child:TrackMapsLiveMap(drivers:[TrackMapLiveDriver(id:'self',name:(profile?['full_name']??api.user?['full_name']??'السائق').toString(),latitude:currentPosition!.latitude,longitude:currentPosition!.longitude,status:driverMotion.label,speedKmh:driverSpeedKmh??0,heading:currentPosition!.heading,color:driverMotion.color,avatarUrl:photoOk?photo:null)])) else Container(height:170,decoration:BoxDecoration(color:const Color(0xffe5ece8),borderRadius:BorderRadius.circular(20)),child:const Center(child:Text('بانتظار تحديد موقع GPS...'))),
             const SizedBox(height:10),
-            Card(color:gpsConnected?const Color(0xffe8f5ec):const Color(0xfffff3e0),child:ListTile(leading:Icon(gpsConnected?Icons.gps_fixed:Icons.gps_off,color:gpsConnected?Colors.green:Colors.deepOrange),title:Text(gpsConnected?'الاتصال بالخادم يعمل':'تحقق من اتصال GPS والخادم'),subtitle:Text(lastGpsSuccess==null?'لم يصل تحديث موقع ناجح بعد':'آخر إرسال ناجح: ${lastGpsSuccess!.toLocal().toString().substring(11,19)}'))),
+            Card(color:gpsConnected?const Color(0xffe8f5ec):const Color(0xfffff3e0),child:ListTile(leading:Icon(gpsConnected?Icons.gps_fixed:Icons.gps_off,color:gpsConnected?Colors.green:Colors.deepOrange),title:Text(gpsConnected?'الاتصال بالخادم يعمل':active?'تحقق من اتصال GPS والخادم':'موقعك محلي فقط؛ لم يُرسل للإدارة',style:const TextStyle(color:Color(0xff17231d),fontWeight:FontWeight.w800)),subtitle:Text(lastGpsSuccess==null?'لم يصل تحديث موقع إلى الخادم':'آخر إرسال ناجح: ${lastGpsSuccess!.toLocal().toString().substring(11,19)}',style:const TextStyle(color:Color(0xff34443b))))),
             if(currentPosition!=null)Card(
               color:driverMotion.color.withOpacity(.10),
               shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:BorderSide(color:driverMotion.color.withOpacity(.35))),
@@ -1497,7 +1497,7 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
             const Text('تنبيهات الإدارة',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
             ...alerts.take(8).map((a)=>Card(color:a['acknowledged_at']==null?const Color(0xfffff3e0):Colors.white,child:ListTile(
               leading:Icon(a['severity']=='urgent'?Icons.warning_rounded:Icons.notifications_active_rounded,color:a['severity']=='urgent'?Colors.red:Colors.deepOrange),
-              title:Text(a['title']??'تنبيه'),subtitle:Text(a['message']??''),
+              title:Text(a['title']??'تنبيه',style:const TextStyle(color:Color(0xff17231d),fontWeight:FontWeight.w800)),subtitle:Text(a['message']??'',style:const TextStyle(color:Color(0xff34443b))),
               trailing:a['acknowledged_at']==null?TextButton(onPressed:()=>acknowledgeAlert(a['id'].toString()),child:const Text('تم الاطلاع')):const Icon(Icons.check_circle,color:Colors.green),
             ))),
           ],
