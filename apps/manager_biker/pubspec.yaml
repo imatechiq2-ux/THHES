@@ -14,7 +14,7 @@ dependencies:
   socket_io_client: ^3.0.2
   geolocator: ^13.0.2
   flutter_map: ^7.0.2
-  maplibre_gl: 0.27.1
+  maplibre_gl: ^0.28.1
   latlong2: ^0.9.1
   intl: ^0.20.3
   timezone: ^0.10.1
