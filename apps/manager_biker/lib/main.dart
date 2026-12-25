@@ -1556,7 +1556,7 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
         const Divider(height:1),
         ListTile(leading:const Icon(Icons.settings_outlined),title:const Text('إعدادات التطبيق'),onTap:()=>showAppSettings(context)),
         const Divider(height:1),
-        ListTile(leading:const Icon(Icons.tune_rounded),title:const Text('المظهر واللغة'),onTap:()=>showPreferencesDialog(context)),
+        ListTile(leading:const Icon(Icons.tune_rounded),title:const Text('المظهر واللغة'),onTap:()=>Scaffold.of(context).openDrawer()),
         const Divider(height:1),
         ListTile(leading:const Icon(Icons.logout_rounded,color:Colors.red),title:const Text('تسجيل الخروج',style:TextStyle(color:Colors.red)),onTap:()async{await clearSession();if(mounted)Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=>const LoginPage()),(route)=>false);}),
       ])),
