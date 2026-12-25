@@ -679,6 +679,7 @@ class TrackMapLiveDriver {
 
 class TrackMapsLiveMap extends StatefulWidget {
   final List<TrackMapLiveDriver> drivers;
+  final String mapboxToken;
   final double? restaurantLatitude;
   final double? restaurantLongitude;
   final ValueChanged<TrackMapLiveDriver>? onDriverDetails;
@@ -686,6 +687,7 @@ class TrackMapsLiveMap extends StatefulWidget {
   const TrackMapsLiveMap({
     super.key,
     required this.drivers,
+    this.mapboxToken = '',
     this.restaurantLatitude,
     this.restaurantLongitude,
     this.onDriverDetails,
@@ -697,7 +699,9 @@ class TrackMapsLiveMap extends StatefulWidget {
 
 class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
   static const LatLng _baghdad = LatLng(33.3152, 44.3661);
-  static const String _style = 'https://tiles.openfreemap.org/styles/liberty';
+  String get _style => widget.mapboxToken.isNotEmpty
+      ? 'https://api.mapbox.com/styles/v1/mapbox/streets-v12?access_token=${widget.mapboxToken}'
+      : 'https://tiles.openfreemap.org/styles/liberty';
 
   MapLibreMapController? _map;
   final Map<String, Symbol> _driverSymbols = {};
