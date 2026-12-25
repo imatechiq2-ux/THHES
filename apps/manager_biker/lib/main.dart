@@ -1435,7 +1435,7 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
           SizedBox(
             height:56,
             child:FilledButton.icon(
-              onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DriverNavigationPage(mapboxToken:mapboxAccessToken))),
+              onPressed:()=>setState(()=>selectedTab=1),
               icon:const Icon(Icons.navigation_rounded,size:23),
               label:const Text('ابدأ الملاحة',style:TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
               style:FilledButton.styleFrom(backgroundColor:const Color(0xffe8751a),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(17))),
@@ -1513,7 +1513,7 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
     ]),
   );
 
-  Widget _buildMapTab()=>const TrackMapsPrototypePage();
+  Widget _buildMapTab()=>selectedTab==1?DriverNavigationPage(mapboxToken:mapboxAccessToken):const SizedBox.shrink();
 
   Widget _buildMessagesTab()=>const ChatInboxPage();
 
