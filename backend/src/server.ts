@@ -330,6 +330,10 @@ app.post("/v1/biker/location",auth,roles("biker"),async(req:any,res)=>{
  [req.user.sub,shift.rows[0].restaurant_id,shift.rows[0].id,d.latitude,d.longitude,d.speedKmh??null,d.heading??null,d.accuracyM??null,state]);
  await ensureBikerHistoryTable();
  await pool.query("insert into biker_location_history(restaurant_id,biker_user_id,shift_id,latitude,longitude,speed_kmh,accuracy_m,movement_state,recorded_at) values($1,$2,$3,$4,$5,$6,$7,$8,now())",[shift.rows[0].restaurant_id,req.user.sub,shift.rows[0].id,d.latitude,d.longitude,d.speedKmh??null,d.accuracyM??null,state]);
+ await pool.query(`insert into biker_connectivity_status(biker_user_id,restaurant_id,shift_id,last_seen_at,gps_enabled,internet_state,last_gps_at,last_state,updated_at)
+ values($1,$2,$3,now(),true,'online',now(),'online',now())
+ on conflict(biker_user_id) do update set restaurant_id=excluded.restaurant_id,shift_id=excluded.shift_id,last_seen_at=now(),gps_enabled=true,internet_state='online',last_gps_at=now(),last_state=CASE WHEN biker_connectivity_status.last_state='gps_off' THEN 'gps_restored' ELSE 'online' END,updated_at=now()`,
+ [req.user.sub,shift.rows[0].restaurant_id,shift.rows[0].id]);
  const location={...q.rows[0],biker_name:shift.rows[0].full_name,full_name:shift.rows[0].full_name};
  io.to("restaurant:"+shift.rows[0].restaurant_id).emit("biker:location",location);
  res.json({location});
@@ -501,12 +505,39 @@ app.post("/v1/biker/connectivity",auth,roles("biker"),async(req:any,res)=>{
  const parsed=z.object({gpsEnabled:z.boolean()}).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:"invalid_payload"});
  await ensureConnectivityTable();
- const shift=await pool.query("select s.id,s.restaurant_id from biker_shifts s where s.biker_user_id=$1 and s.status in ('active','end_requested') order by s.actual_started_at desc limit 1",[req.user.sub]);
+ const shift=await pool.query("select s.id,s.restaurant_id,u.full_name from biker_shifts s join users u on u.id=s.biker_user_id where s.biker_user_id=$1 and s.status in ('active','end_requested') order by s.actual_started_at desc limit 1",[req.user.sub]);
  if(!shift.rowCount)return res.status(409).json({error:"no_active_shift"});
+ const previous=await pool.query("select gps_enabled,last_state from biker_connectivity_status where biker_user_id=$1",[req.user.sub]);
+ const wasGpsEnabled=previous.rowCount?previous.rows[0].gps_enabled!==false:true;
+ const gpsDisabledNow=!parsed.data.gpsEnabled&&wasGpsEnabled;
+ const gpsRestoredNow=parsed.data.gpsEnabled&&previous.rowCount&&previous.rows[0].last_state==='gps_off';
  await pool.query(`insert into biker_connectivity_status(biker_user_id,restaurant_id,shift_id,last_seen_at,gps_enabled,internet_state,last_gps_at,last_state,updated_at)
- values($1,$2,$3,now(),$4,'online',CASE WHEN $4 THEN now() ELSE null END,'online',now())
- on conflict(biker_user_id) do update set restaurant_id=excluded.restaurant_id,shift_id=excluded.shift_id,last_seen_at=now(),gps_enabled=excluded.gps_enabled,internet_state='online',last_gps_at=CASE WHEN excluded.gps_enabled THEN now() ELSE biker_connectivity_status.last_gps_at END,last_state=CASE WHEN excluded.gps_enabled THEN 'online' ELSE biker_connectivity_status.last_state END,updated_at=now()`,
+ values($1,$2,$3,now(),$4,'online',CASE WHEN $4 THEN now() ELSE null END,CASE WHEN $4 THEN 'online' ELSE 'gps_off' END,now())
+ on conflict(biker_user_id) do update set restaurant_id=excluded.restaurant_id,shift_id=excluded.shift_id,last_seen_at=now(),gps_enabled=excluded.gps_enabled,internet_state='online',last_gps_at=CASE WHEN excluded.gps_enabled THEN now() ELSE biker_connectivity_status.last_gps_at END,last_state=CASE WHEN excluded.gps_enabled THEN 'online' ELSE 'gps_off' END,updated_at=now()`,
  [req.user.sub,shift.rows[0].restaurant_id,shift.rows[0].id,parsed.data.gpsEnabled]);
+ if(gpsDisabledNow){
+  const title="تم إيقاف GPS للمندوب";
+  const message=`المندوب ${shift.rows[0].full_name} أوقف خدمة GPS أثناء الشفت.`;
+  const alert=await pool.query("insert into biker_connectivity_alerts(restaurant_id,biker_user_id,state,title,message) values($1,$2,'gps_off',$3,$4) returning *",[shift.rows[0].restaurant_id,req.user.sub,title,message]);
+  const owner=await pool.query("select owner_user_id from restaurants where id=$1",[shift.rows[0].restaurant_id]);
+  io.to("restaurant:"+shift.rows[0].restaurant_id).emit("biker:connectivity",alert.rows[0]);
+  if(owner.rowCount){
+   io.to("user:"+owner.rows[0].owner_user_id).emit("biker:connectivity",alert.rows[0]);
+   const push=await notifyUser(owner.rows[0].owner_user_id,title,message,{type:"biker_connectivity",alertId:String(alert.rows[0].id),state:"gps_off",bikerId:req.user.sub});
+   return res.json({ok:true,alert:alert.rows[0],push});
+  }
+ }
+ if(gpsRestoredNow){
+  const title="تمت استعادة GPS للمندوب";
+  const message=`عاد GPS للعمل لدى المندوب ${shift.rows[0].full_name}.`;
+  const alert=await pool.query("insert into biker_connectivity_alerts(restaurant_id,biker_user_id,state,title,message,resolved_at) values($1,$2,'gps_restored',$3,$4,now()) returning *",[shift.rows[0].restaurant_id,req.user.sub,title,message]);
+  const owner=await pool.query("select owner_user_id from restaurants where id=$1",[shift.rows[0].restaurant_id]);
+  io.to("restaurant:"+shift.rows[0].restaurant_id).emit("biker:connectivity",alert.rows[0]);
+  if(owner.rowCount){
+   io.to("user:"+owner.rows[0].owner_user_id).emit("biker:connectivity",alert.rows[0]);
+   await notifyUser(owner.rows[0].owner_user_id,title,message,{type:"biker_connectivity",alertId:String(alert.rows[0].id),state:"gps_restored",bikerId:req.user.sub});
+  }
+ }
  res.json({ok:true});
 });
 app.get("/v1/restaurant/connectivity-alerts",auth,roles("restaurant"),async(req:any,res)=>{
