@@ -47,12 +47,27 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
       if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
         throw Exception('اسمح للتطبيق بالوصول إلى الموقع لاستخدام الملاحة.');
       }
-      final first = await Geolocator.getCurrentPosition();
+      final first = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.bestForNavigation,
+          timeLimit: Duration(seconds: 15),
+        ),
+      );
+      if (first.accuracy > 50) {
+        throw Exception('دقة GPS الحالية ضعيفة (${first.accuracy.toStringAsFixed(0)} متر). انتقل إلى مكان مفتوح ثم أعد المحاولة.');
+      }
       if (!mounted) return;
       setState(() { current = first; locating = false; });
       map.move(LatLng(first.latitude, first.longitude), 15);
-      gps = Geolocator.getPositionStream(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 5))
-          .listen((p) { current = p; _guide(p); _checkReroute(p); if (mounted) setState(() {}); });
+      gps = Geolocator.getPositionStream(locationSettings: const LocationSettings(accuracy: LocationAccuracy.bestForNavigation, distanceFilter: 3))
+          .listen((p) {
+            // Ignore poor fixes instead of snapping the rider to a misleading road.
+            if (p.accuracy > 35) return;
+            current = p;
+            _guide(p);
+            _checkReroute(p);
+            if (mounted) setState(() {});
+          });
     } catch (e) {
       if (mounted) setState(() { error = e.toString(); locating = false; });
     }
@@ -65,7 +80,8 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
     setState(() { busy = true; error = null; });
     try {
       final uri = Uri.https('api.mapbox.com', '/geocoding/v5/mapbox.places/' + Uri.encodeComponent(q) + '.json', {
-        'access_token': widget.mapboxToken, 'language': 'ar', 'country': 'IQ', 'limit': '8', 'autocomplete': 'true'
+        'access_token': widget.mapboxToken, 'language': 'ar', 'country': 'IQ', 'limit': '8', 'autocomplete': 'true',
+        if (current != null) 'proximity': '${current!.longitude},${current!.latitude}',
       });
       final response = await http.get(uri).timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) throw Exception('تعذر البحث عن المكان.');
@@ -108,7 +124,7 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
       final end = p.longitude.toString() + ',' + p.latitude.toString();
       final uri = Uri.https('api.mapbox.com', '/directions/v5/mapbox/driving/' + start + ';' + end, {
         'access_token': widget.mapboxToken, 'geometries': 'geojson', 'overview': 'full',
-        'steps': 'true', 'voice_instructions': 'true', 'language': 'ar', 'alternatives': 'false'
+        'steps': 'true', 'voice_instructions': 'true', 'language': 'ar', 'alternatives': 'true'
       });
       final response = await http.get(uri).timeout(const Duration(seconds: 20));
       if (response.statusCode != 200) throw Exception('خدمة المسارات غير متاحة حالياً.');
@@ -194,7 +210,7 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
           if (destination != null) ListTile(
             contentPadding: EdgeInsets.zero, leading: const Icon(Icons.flag_rounded, color: Colors.red),
             title: Text(destination!['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
-            subtitle: distanceMeters == null ? null : Text('المسافة ' + (distanceMeters! / 1000).toStringAsFixed(1) + ' كم • الوقت التقريبي ' + (durationSeconds! / 60).round().toString() + ' دقيقة'),
+            subtitle: distanceMeters == null ? null : Text('المسافة ' + (distanceMeters! / 1000).toStringAsFixed(1) + ' كم • الوقت التقريبي ' + (durationSeconds! / 60).round().toString() + ' دقيقة • دقة GPS ±' + (current?.accuracy ?? 0).toStringAsFixed(0) + ' م'),
             trailing: TextButton(onPressed: _stop, child: const Text('إلغاء')),
           ),
           if (busy) const LinearProgressIndicator(),
