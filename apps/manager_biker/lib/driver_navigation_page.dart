@@ -245,15 +245,16 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
         r = routes.first;
       }
       if (r == null || !mounted) return;
-      final geometry = Map<String, dynamic>.from(r['geometry']);
+      final selectedRoute = r;
+      final geometry = Map<String, dynamic>.from(selectedRoute['geometry']);
       final coords = List<List<dynamic>>.from(geometry['coordinates'] ?? []);
       final points = coords.map((c) => LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble())).toList();
       final legs = List<Map<String, dynamic>>.from(r['legs'] ?? []);
       final routeSteps = legs.isEmpty ? <Map<String, dynamic>>[] : List<Map<String, dynamic>>.from(legs.first['steps'] ?? []);
       if (!mounted) return;
       setState(() {
-        route = points; steps = routeSteps; distanceMeters = (r['distance'] as num).toDouble();
-        durationSeconds = (r['duration'] as num).toDouble(); nextStep = 0; navigating = true; error = null;
+        route = points; steps = routeSteps; distanceMeters = (selectedRoute['distance'] as num).toDouble();
+        durationSeconds = (selectedRoute['duration'] as num).toDouble(); nextStep = 0; navigating = true; error = null;
       });
       if (points.isNotEmpty) map.fitCamera(CameraFit.coordinates(coordinates: points, padding: const EdgeInsets.all(48), maxZoom: 16));
       if (announce) await tts.speak('تم تحديد المسار إلى ' + destination!['name'].toString() + '. اتبع الطريق بحذر.');
