@@ -61,9 +61,9 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
       final dx = bx - ax;
       final dy = by - ay;
       final lengthSquared = dx * dx + dy * dy;
-      final t = lengthSquared == 0
+      final t = (lengthSquared == 0
           ? 0.0
-          : ((-ax * dx - ay * dy) / lengthSquared).clamp(0.0, 1.0);
+          : ((-ax * dx - ay * dy) / lengthSquared).clamp(0.0, 1.0)).toDouble();
       final x = ax + t * dx;
       final y = ay + t * dy;
       final distance = math.sqrt(x * x + y * y);
@@ -111,7 +111,7 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
             // Keep the driver centered and orient the map in the direction
             // of travel while navigation is active.
             if (navigating) {
-              map.move(LatLng(p.latitude, p.longitude), 17);
+              map.move(_displayPosition ?? LatLng(p.latitude, p.longitude), 17);
               if (p.heading.isFinite && p.heading >= 0 && p.speed >= 1.2) {
                 map.rotate(360 - p.heading);
               }
