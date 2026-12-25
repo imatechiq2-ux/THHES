@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -28,6 +29,7 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
   bool busy = false, navigating = false, locating = true;
   DateTime? lastReroute;
   int _offRouteReadings = 0;
+  LatLng? _displayPosition;
   String? error;
 
   @override
@@ -36,6 +38,44 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
     _startLocation();
     tts.setLanguage('ar');
     tts.setSpeechRate(.48);
+  }
+
+  // Visual-only map matching: project the GPS fix onto the nearest
+  // segment of the active route, but never snap when the route is far away.
+  LatLng _positionForDisplay(Position p) {
+    final raw = LatLng(p.latitude, p.longitude);
+    if (!navigating || route.length < 2) return raw;
+
+    final latitudeScale = 111320.0;
+    final longitudeScale = 111320.0 * math.cos(p.latitude * math.pi / 180);
+    var bestDistance = double.infinity;
+    LatLng? bestPoint;
+
+    for (var i = 0; i < route.length - 1; i++) {
+      final a = route[i];
+      final b = route[i + 1];
+      final ax = (a.longitude - p.longitude) * longitudeScale;
+      final ay = (a.latitude - p.latitude) * latitudeScale;
+      final bx = (b.longitude - p.longitude) * longitudeScale;
+      final by = (b.latitude - p.latitude) * latitudeScale;
+      final dx = bx - ax;
+      final dy = by - ay;
+      final lengthSquared = dx * dx + dy * dy;
+      final t = lengthSquared == 0
+          ? 0.0
+          : ((-ax * dx - ay * dy) / lengthSquared).clamp(0.0, 1.0);
+      final x = ax + t * dx;
+      final y = ay + t * dy;
+      final distance = math.sqrt(x * x + y * y);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestPoint = LatLng(
+          p.latitude + y / latitudeScale,
+          p.longitude + x / longitudeScale,
+        );
+      }
+    }
+    return bestDistance <= 25 ? (bestPoint ?? raw) : raw;
   }
 
   Future<void> _startLocation() async {
@@ -58,13 +98,14 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
         throw Exception('دقة GPS الحالية ضعيفة (${first.accuracy.toStringAsFixed(0)} متر). انتقل إلى مكان مفتوح ثم أعد المحاولة.');
       }
       if (!mounted) return;
-      setState(() { current = first; locating = false; });
+      setState(() { current = first; _displayPosition = LatLng(first.latitude, first.longitude); locating = false; });
       map.move(LatLng(first.latitude, first.longitude), 15);
       gps = Geolocator.getPositionStream(locationSettings: const LocationSettings(accuracy: LocationAccuracy.bestForNavigation, distanceFilter: 3))
           .listen((p) {
             // Ignore poor fixes instead of snapping the rider to a misleading road.
             if (p.accuracy > 35) return;
             current = p;
+            _displayPosition = _positionForDisplay(p);
             _guide(p);
             _checkReroute(p);
             // Keep the driver centered and orient the map in the direction
@@ -263,6 +304,7 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
     await tts.stop();
     if (mounted) setState(() {
       navigating = false; route = []; steps = []; destination = null;
+      _displayPosition = current == null ? null : LatLng(current!.latitude, current!.longitude);
       _offRouteReadings = 0;
       distanceMeters = null; durationSeconds = null; nextStep = 0;
     });
@@ -275,7 +317,7 @@ class _DriverNavigationPageState extends State<DriverNavigationPage> {
 
   @override
   Widget build(BuildContext context) {
-    final center = current == null ? const LatLng(33.3152, 44.3661) : LatLng(current!.latitude, current!.longitude);
+    final center = _displayPosition ?? (current == null ? const LatLng(33.3152, 44.3661) : LatLng(current!.latitude, current!.longitude));
     final tiles = widget.mapboxToken.isNotEmpty
         ? 'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}?access_token=' + widget.mapboxToken
         : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
