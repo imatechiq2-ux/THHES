@@ -831,6 +831,19 @@ class _ManagerPageState extends State<ManagerPage>{
               heading: driver.heading,
             ),
       ],
+      roadReports: [
+        for (final report in roadReports)
+          if (double.tryParse(report['latitude']?.toString() ?? '') != null && double.tryParse(report['longitude']?.toString() ?? '') != null)
+            TrackMapRoadReport(
+              id: report['id'].toString(), type: report['report_type']?.toString() ?? 'other',
+              status: report['status']?.toString() ?? 'new', bikerName: report['biker_name']?.toString() ?? 'سائق',
+              latitude: double.parse(report['latitude'].toString()), longitude: double.parse(report['longitude'].toString()),
+            ),
+      ],
+      onRoadReportTap: (report) {
+        final matches = roadReports.where((item) => item['id']?.toString() == report.id);
+        if (matches.isNotEmpty) showRoadReportDetails(matches.first);
+      },
       restaurantLatitude: restaurantLat,
       restaurantLongitude: restaurantLng,
       onDriverDetails: (driver) => showRouteHistory(driver.id, driver.name),
@@ -902,6 +915,32 @@ class _ManagerPageState extends State<ManagerPage>{
         restaurantLatitude:restaurantLat,restaurantLongitude:restaurantLng,
       ),
     )));
+  }
+
+  Future<void> showRoadReportDetails(Map<String,dynamic> report) async {
+    final note=TextEditingController(text:(report['manager_note']??'').toString());
+    final created=DateTime.tryParse(report['created_at']?.toString()??'');
+    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(_roadReportType(report['report_type']?.toString())),
+      content:SizedBox(width:360,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+        Text('السائق: ${report['biker_name']??'غير معروف'}'),
+        if(created!=null)Text('وقت البلاغ: ${created.toLocal()}'),
+        Text('الحالة: ${_roadReportStatus(report['status']?.toString())}'),
+        if(report['description']?.toString().isNotEmpty==true)Text(report['description'].toString()),
+        Text('الإحداثيات: ${report['latitude']}, ${report['longitude']}'),
+        Wrap(children:[
+          TextButton.icon(onPressed:(){Navigator.pop(ctx);showRoadReportMap(report);},icon:const Icon(Icons.map_outlined),label:const Text('فتح الموقع')),
+          if(report['image_path']!=null)TextButton.icon(onPressed:(){Navigator.pop(ctx);showRoadReportImage(report['image_path'].toString());},icon:const Icon(Icons.image_outlined),label:const Text('الصورة')),
+        ]),
+        if(report['status']=='new'||report['status']=='acknowledged')TextField(controller:note,maxLength:500,decoration:const InputDecoration(labelText:'ملاحظة الإدارة')),
+      ]))),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق')),
+        if(report['status']=='new'||report['status']=='acknowledged')TextButton(onPressed:(){Navigator.pop(ctx);updateRoadReport(report,'acknowledged',note.text);},child:const Text('استلام')),
+        if(report['status']=='new'||report['status']=='acknowledged')FilledButton(onPressed:(){Navigator.pop(ctx);updateRoadReport(report,'resolved',note.text);},child:const Text('تم الحل')),
+      ],
+    ));
+    note.dispose();
   }
 
   Future<void> showRoadReports() async {
