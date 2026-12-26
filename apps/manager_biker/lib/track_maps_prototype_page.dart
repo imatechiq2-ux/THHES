@@ -503,11 +503,13 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
                   borderRadius: BorderRadius.circular(16),
                   child: TextField(
                     controller: _search,
+                    style: const TextStyle(color: Color(0xff172633), fontWeight: FontWeight.w600),
                     onChanged: _onSearchChanged,
                     onSubmitted: _fetchSuggestions,
                     textInputAction: TextInputAction.search,
                     decoration: InputDecoration(
                       hintText: 'ابحث عن منطقة أو شارع في بغداد والعراق',
+                      hintStyle: const TextStyle(color: Color(0xff596873), fontWeight: FontWeight.w500),
                       prefixIcon: const Icon(Icons.search, color: Color(0xff0879df)),
                       suffixIcon: _searching
                           ? const Padding(
@@ -567,7 +569,7 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
             ),
           Positioned(
             right: 12,
-            bottom: _navigating ? 166 : 22,
+            bottom: _navigating ? 270 : 22,
             child: FloatingActionButton.small(
               heroTag: 'track-maps-follow',
               onPressed: () {
@@ -587,6 +589,7 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
               right: 12,
               bottom: 12,
               child: Card(
+                color: const Color(0xff172633),
                 elevation: 8,
                 child: Padding(
                   padding: const EdgeInsets.all(14),
@@ -597,7 +600,7 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
                         children: [
                           const Icon(Icons.flag_rounded, color: Colors.red),
                           const SizedBox(width: 8),
-                          Expanded(child: Text(_destination?['name']?.toString() ?? 'الوجهة', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900))),
+                          Expanded(child: Text(_destination?['name']?.toString() ?? 'الوجهة', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, color: Colors.white))),
                           IconButton(onPressed: _stopNavigation, tooltip: 'إنهاء الملاحة', icon: const Icon(Icons.close)),
                         ],
                       ),
@@ -611,8 +614,8 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
                       const Divider(),
                       Row(
                         children: [
-                          Expanded(child: Text('السرعة الحالية: ${speed == null ? '—' : speed.toStringAsFixed(0)} كم/س', style: const TextStyle(fontWeight: FontWeight.w800))),
-                          Text(speed == null ? 'بانتظار GPS' : speed < 2.5 ? 'متوقف' : speed < 12 ? 'بطيء' : 'متحرك', style: const TextStyle(color: Color(0xff0879df), fontWeight: FontWeight.w800)),
+                          Expanded(child: Text('السرعة الحالية: ${speed == null ? '—' : speed.toStringAsFixed(0)} كم/س', style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.white))),
+                          Text(speed == null ? 'بانتظار GPS' : speed < 2.5 ? 'متوقف' : speed < 12 ? 'بطيء' : 'متحرك', style: const TextStyle(color: Color(0xff79b9ff), fontWeight: FontWeight.w800)),
                         ],
                       ),
                       if (_routing) const LinearProgressIndicator(),
@@ -640,8 +643,8 @@ class _TrackMapsPrototypePageState extends State<TrackMapsPrototypePage> {
       children: [
         Icon(icon, color: const Color(0xff0879df), size: 19),
         const SizedBox(height: 4),
-        Text(value, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
-        Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, color: Colors.black54)),
+        Text(value, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: Colors.white)),
+        Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: Color(0xffc5d1da))),
       ],
     );
   }
@@ -676,6 +679,7 @@ class TrackMapLiveDriver {
 
 class TrackMapsLiveMap extends StatefulWidget {
   final List<TrackMapLiveDriver> drivers;
+  final String mapboxToken;
   final double? restaurantLatitude;
   final double? restaurantLongitude;
   final ValueChanged<TrackMapLiveDriver>? onDriverDetails;
@@ -683,6 +687,7 @@ class TrackMapsLiveMap extends StatefulWidget {
   const TrackMapsLiveMap({
     super.key,
     required this.drivers,
+    this.mapboxToken = '',
     this.restaurantLatitude,
     this.restaurantLongitude,
     this.onDriverDetails,
@@ -694,7 +699,9 @@ class TrackMapsLiveMap extends StatefulWidget {
 
 class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
   static const LatLng _baghdad = LatLng(33.3152, 44.3661);
-  static const String _style = 'https://tiles.openfreemap.org/styles/liberty';
+  String get _style => widget.mapboxToken.isNotEmpty
+      ? 'https://api.mapbox.com/styles/v1/mapbox/streets-v12?access_token=${widget.mapboxToken}'
+      : 'https://tiles.openfreemap.org/styles/liberty';
 
   MapLibreMapController? _map;
   final Map<String, Symbol> _driverSymbols = {};

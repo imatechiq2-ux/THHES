@@ -343,18 +343,18 @@ class TrackApp extends StatelessWidget {
         theme:ThemeData(
           useMaterial3:true,brightness:Brightness.light,
           scaffoldBackgroundColor:appMode=='driver'?const Color(0xfffff8f3):const Color(0xfff2f6fc),
-          colorScheme:ColorScheme.fromSeed(seedColor:appMode=='driver'?const Color(0xffF47721):const Color(0xff0879df),brightness:Brightness.light,surface:Colors.white),
-          appBarTheme:AppBarTheme(backgroundColor:appMode=='driver'?const Color(0xff21160f):const Color(0xff082d63),foregroundColor:Colors.white,elevation:0,centerTitle:false,titleTextStyle:const TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:Colors.white)),
+          colorScheme:ColorScheme.fromSeed(seedColor:appMode=='driver'?const Color(0xff0d3b2e):const Color(0xff0879df),brightness:Brightness.light,surface:Colors.white),
+          appBarTheme:AppBarTheme(backgroundColor:appMode=='driver'?const Color(0xff0b3529):const Color(0xff082d63),foregroundColor:Colors.white,elevation:0,centerTitle:false,titleTextStyle:const TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:Colors.white)),
           cardTheme:CardThemeData(color:Colors.white,elevation:1,shadowColor:const Color(0x160b2545),margin:const EdgeInsets.symmetric(vertical:6,horizontal:2),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:Color(0xffe7edf3)))),
           inputDecorationTheme:InputDecorationTheme(filled:true,fillColor:Colors.white,contentPadding:const EdgeInsets.symmetric(horizontal:16,vertical:15),border:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:const BorderSide(color:Color(0xffd8e2ec))),enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:const BorderSide(color:Color(0xffd8e2ec))),focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:BorderSide(color:appMode=='driver'?const Color(0xffF47721):const Color(0xff0879df),width:2))),
-          filledButtonTheme:FilledButtonThemeData(style:FilledButton.styleFrom(backgroundColor:appMode=='driver'?const Color(0xffF47721):const Color(0xff0879df),foregroundColor:Colors.white,minimumSize:const Size(48,52),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15)),textStyle:const TextStyle(fontWeight:FontWeight.w800,fontSize:15))),
-          navigationBarTheme:NavigationBarThemeData(backgroundColor:Colors.white,indicatorColor:appMode=='driver'?const Color(0xffffeadb):const Color(0xffdcecff),labelTextStyle:WidgetStateProperty.resolveWith((s)=>TextStyle(fontWeight:s.contains(WidgetState.selected)?FontWeight.w800:FontWeight.w500,fontSize:11))),
+          filledButtonTheme:FilledButtonThemeData(style:FilledButton.styleFrom(backgroundColor:appMode=='driver'?const Color(0xffe8751a):const Color(0xff0879df),foregroundColor:Colors.white,minimumSize:const Size(48,52),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15)),textStyle:const TextStyle(fontWeight:FontWeight.w800,fontSize:15))),
+          navigationBarTheme:NavigationBarThemeData(backgroundColor:Colors.white,indicatorColor:appMode=='driver'?const Color(0xffffeadb):const Color(0xffdcecff),labelTextStyle:WidgetStateProperty.resolveWith((s)=>TextStyle(color:appMode=='driver'?const Color(0xff173b2f):null,fontWeight:s.contains(WidgetState.selected)?FontWeight.w800:FontWeight.w500,fontSize:11))),
         ),
         darkTheme:ThemeData(
           useMaterial3:true,brightness:Brightness.dark,
           colorScheme:ColorScheme.fromSeed(seedColor:appMode=='driver'?const Color(0xffF47721):const Color(0xff0879df),brightness:Brightness.dark),
           scaffoldBackgroundColor:const Color(0xff101820),
-          appBarTheme:AppBarTheme(backgroundColor:appMode=='driver'?const Color(0xff062c1a):const Color(0xff101f35),foregroundColor:Colors.white),
+          appBarTheme:AppBarTheme(backgroundColor:appMode=='driver'?const Color(0xff082c22):const Color(0xff101f35),foregroundColor:Colors.white),
           cardTheme:CardThemeData(color:const Color(0xff1b2732),elevation:1,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18))),
         ),
         builder:(context,child)=>Stack(children:[
@@ -815,6 +815,7 @@ class _ManagerPageState extends State<ManagerPage>{
 
   Widget _managerMap(List<LiveDriver> drivers) {
     return TrackMapsLiveMap(
+      mapboxToken: mapboxAccessToken,
       drivers: [
         for (final driver in drivers)
           if (driver.lat != null && driver.lng != null)
@@ -1268,14 +1269,15 @@ class _ChatPageState extends State<ChatPage>{
 class BikerPage extends StatefulWidget {const BikerPage({super.key});@override State<BikerPage> createState()=>_BikerPageState();}
 class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
   final MapController mapController=MapController();
-  Map<String,dynamic>? shift;Map<String,dynamic>? profile;List<Map<String,dynamic>> alerts=[];String trafficState='unknown';StreamSubscription<Position>? gps;StreamSubscription<ServiceStatus>? locationServiceStatus;io.Socket? socket;String message='';bool busy=false;Timer? connectivityTimer;DateTime? lastGpsSuccess;bool gpsConnected=false;Position? currentPosition;
-  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:alert',(data){if(data is Map){final alert=Map<String,dynamic>.from(data);if(mounted){setState(()=>alerts=[alert,...alerts.where((a)=>a['id']!=alert['id'])]);showDriverWarningBanner(title:(alert['title']??'تحذير من مدير المطعم').toString(),body:(alert['message']??'').toString(),id:alert['id']?.toString());}}});socket!.on('shift:end_decision',(data){if(data is Map&&data['decision']=='approved'){gps?.cancel();gps=null;}loadProfile();loadShift();});socket!.on('shift:due',(_)=>loadShift());socket!.on('shift:expired',(_){gps?.cancel();gps=null;loadShift();});locationServiceStatus=Geolocator.getServiceStatusStream().listen((status){if(status==ServiceStatus.disabled){gps?.cancel();gps=null;if(mounted)setState(()=>{gpsConnected=false,message='تم إيقاف خدمة GPS؛ جارٍ إبلاغ الإدارة.'});sendConnectivityStatus(gpsEnabled:false);}else{sendConnectivityStatus(gpsEnabled:true);if(shift!=null&&['active','end_requested'].contains(shift!['status'])&&gps==null)beginGps();}},onError:(_)=>sendConnectivityStatus());loadShift();loadProfile();connectivityTimer=Timer.periodic(const Duration(seconds:10),(_)=>sendConnectivityStatus());}
-  Future<void> loadShift()async{try{final d=await api.request('GET','/v1/biker/shift');final a=await api.request('GET','/v1/biker/alerts');if(mounted)setState(()=>{shift=d['shift'],alerts=List<Map<String,dynamic>>.from(a['alerts'])});if(d['shift']!=null&&['active','end_requested'].contains(d['shift']['status'])&&gps==null){await beginGps();}}catch(e){if(mounted)setState(()=>message=e.toString());}}
+  int selectedTab=0;
+  Map<String,dynamic>? shift;Map<String,dynamic>? profile;List<Map<String,dynamic>> alerts=[];String trafficState='unknown';StreamSubscription<Position>? gps;StreamSubscription<Position>? localGps;StreamSubscription<ServiceStatus>? locationServiceStatus;io.Socket? socket;String message='';bool busy=false;Timer? connectivityTimer;DateTime? lastGpsSuccess;bool gpsConnected=false;bool gpsFixAvailable=false;Position? currentPosition;
+  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:alert',(data){if(data is Map){final alert=Map<String,dynamic>.from(data);if(mounted){setState(()=>alerts=[alert,...alerts.where((a)=>a['id']!=alert['id'])]);showDriverWarningBanner(title:(alert['title']??'تحذير من مدير المطعم').toString(),body:(alert['message']??'').toString(),id:alert['id']?.toString());}}});socket!.on('shift:end_decision',(data){if(data is Map&&data['decision']=='approved'){gps?.cancel();gps=null;}loadProfile();loadShift();});socket!.on('shift:due',(_)=>loadShift());socket!.on('shift:expired',(_){gps?.cancel();gps=null;loadShift();});locationServiceStatus=Geolocator.getServiceStatusStream().listen((status){if(status==ServiceStatus.disabled){gps?.cancel();gps=null;localGps?.cancel();localGps=null;gpsFixAvailable=false;if(mounted)setState(()=>{gpsConnected=false,message='تم إيقاف خدمة GPS؛ جارٍ إبلاغ الإدارة.'});sendConnectivityStatus(gpsEnabled:false);}else{sendConnectivityStatus(gpsEnabled:true);if(shift!=null&&['active','end_requested'].contains(shift!['status'])&&gps==null)beginGps();else if((shift==null||!['active','end_requested'].contains(shift!['status']))&&localGps==null)_startLocalGps();}},onError:(_)=>sendConnectivityStatus());loadShift();loadProfile();connectivityTimer=Timer.periodic(const Duration(seconds:10),(_)=>sendConnectivityStatus());}
+  Future<void> loadShift()async{try{final d=await api.request('GET','/v1/biker/shift');final a=await api.request('GET','/v1/biker/alerts');if(mounted)setState(()=>{shift=d['shift'],alerts=List<Map<String,dynamic>>.from(a['alerts'])});if(d['shift']!=null&&['active','end_requested'].contains(d['shift']['status'])){if(gps==null)await beginGps();}else{await _startLocalGps();}}catch(e){if(mounted)setState(()=>message=e.toString());}}
   Future<void> sendConnectivityStatus({bool? gpsEnabled})async{
     if(shift==null||!['active','end_requested'].contains(shift!['status']))return;
     try{final enabled=gpsEnabled??await Geolocator.isLocationServiceEnabled();await api.request('POST','/v1/biker/connectivity',body:{'gpsEnabled':enabled});}catch(_){}
   }
-  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed){sendConnectivityStatus();if(shift!=null&&['active','end_requested'].contains(shift!['status'])&&gps==null)beginGps();}}
+  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed){sendConnectivityStatus();if(shift!=null&&['active','end_requested'].contains(shift!['status'])&&gps==null)beginGps();else if((shift==null||!['active','end_requested'].contains(shift!['status']))&&localGps==null)_startLocalGps();}}
   Future<void> loadProfile()async{try{final d=await api.request('GET','/v1/biker/profile');if(mounted)setState(()=>profile=Map<String,dynamic>.from(d['profile']));}catch(_){}}
   Future<void> editProfile()async{final photo=TextEditingController(text:profile?['photo_url']??'');final plate=TextEditingController(text:profile?['plate_number']??'');final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('الملف الشخصي'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:photo,decoration:const InputDecoration(labelText:'رابط الصورة الشخصية (HTTPS)')),TextField(controller:plate,decoration:const InputDecoration(labelText:'رقم لوحة المركبة'))]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('حفظ'))]));if(ok==true){try{final d=await api.request('POST','/v1/biker/profile',body:{'photoUrl':photo.text.trim().isEmpty?null:photo.text.trim(),'plateNumber':plate.text.trim().isEmpty?null:plate.text.trim()});if(mounted)setState(()=>profile=Map<String,dynamic>.from(d['profile']));}catch(e){if(mounted)setState(()=>message=e.toString());}}}
   Future<void> start()async{if(shift==null)return;try{await api.request('POST','/v1/biker/shifts/${shift!['id']}/start');await loadShift();}catch(e){if(mounted)setState(()=>message=e.toString());}}
@@ -1302,6 +1304,27 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
       await secureStore.write(key:'track_pending_locations',value:jsonEncode(remaining));
     }catch(_){}
   }
+  Future<void> _startLocalGps()async{
+    if(localGps!=null||gps!=null)return;
+    try{
+      if(!await Geolocator.isLocationServiceEnabled()){
+        if(mounted)setState(()=>{gpsFixAvailable=false,message='فعّل خدمة الموقع GPS لعرض موقعك على الخريطة.'});
+        return;
+      }
+      var permission=await Geolocator.checkPermission();
+      if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
+      if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever){
+        if(mounted)setState(()=>message='اسمح للتطبيق بالوصول إلى الموقع لعرض موقعك على الخريطة.');
+        return;
+      }
+      final first=await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high));
+      if(!mounted)return;
+      setState(()=>{currentPosition=first,gpsFixAvailable=true});
+      localGps=Geolocator.getPositionStream(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high,distanceFilter:0)).listen((p){
+        if(mounted)setState(()=>{currentPosition=p,gpsFixAvailable=true});
+      },onError:(e){if(mounted)setState(()=>{gpsFixAvailable=false,message='تعذر قراءة GPS: $e'});});
+    }catch(e){if(mounted)setState(()=>{gpsFixAvailable=false,message='تعذر تحديد موقعك: $e'});}
+  }
   Future<void> beginGps()async{
     if(!await Geolocator.isLocationServiceEnabled()){
       await sendConnectivityStatus();
@@ -1319,8 +1342,10 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
     if(permission!=LocationPermission.always){
       if(mounted)setState(()=>message='للتتبع عند إغلاق الشاشة، افتح إعدادات التطبيق واختر الموقع: السماح طوال الوقت، ثم ارجع واضغط إعادة تفعيل GPS.');
       await Geolocator.openAppSettings();
+      if(mounted)await _startLocalGps();
       return;
     }
+    localGps?.cancel();localGps=null;
     gps?.cancel();
     final LocationSettings settings=defaultTargetPlatform==TargetPlatform.android
       ? AndroidSettings(
@@ -1345,10 +1370,10 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
           'heading':p.heading,'accuracyM':p.accuracy
         });
         final live=Map<String,dynamic>.from(gpsReply['location']??{});
-        if(mounted)setState(()=>{lastGpsSuccess=DateTime.now(),gpsConnected=true,currentPosition=p,trafficState=(live['traffic_state']??'unknown').toString(),message='تم إرسال الموقع إلى الخادم بنجاح.'});
+        if(mounted)setState(()=>{lastGpsSuccess=DateTime.now(),gpsConnected=true,gpsFixAvailable=true,currentPosition=p,trafficState=(live['traffic_state']??'unknown').toString(),message='تم إرسال الموقع إلى الخادم بنجاح.'});
       }catch(e){
         await queueOfflineLocation(p);
-        if(mounted)setState(()=>{gpsConnected=false,message='تم حفظ الموقع مؤقتاً؛ سيُرسل عند عودة الاتصال.'});
+        if(mounted)setState(()=>{gpsConnected=false,gpsFixAvailable=true,currentPosition=p,message='تم حفظ الموقع مؤقتاً؛ سيُرسل عند عودة الاتصال.'});
       }
     },onError:(e){if(mounted)setState(()=>message='تعذر قراءة GPS: $e');});
     await sendConnectivityStatus();
@@ -1356,123 +1381,221 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
   }
   Future<void> acknowledgeAlert(String id)async{try{await api.request('POST','/v1/biker/alerts/$id/acknowledge');if(mounted)setState(()=>alerts=alerts.map((a)=>a['id']==id?{...a,'acknowledged_at':DateTime.now().toIso8601String()}:a).toList());}catch(e){if(mounted)setState(()=>message=e.toString());}}
   Future<void> requestEnd()async{if(shift==null)return;setState(()=>busy=true);try{await api.request('POST','/v1/biker/shifts/${shift!['id']}/end-request',body:{});setState(()=>message='تم إرسال طلب إنهاء الشفت، انتظر موافقة المدير.');await loadShift();}catch(e){setState(()=>message=e.toString());}finally{setState(()=>busy=false);}}
-  @override void dispose(){WidgetsBinding.instance.removeObserver(this);connectivityTimer?.cancel();locationServiceStatus?.cancel();gps?.cancel();socket?.dispose();super.dispose();}
-  @override Widget build(BuildContext context){
+  @override void dispose(){WidgetsBinding.instance.removeObserver(this);connectivityTimer?.cancel();locationServiceStatus?.cancel();gps?.cancel();localGps?.cancel();socket?.dispose();super.dispose();}
+  String shiftStatusLabel(String status)=>switch(status){'scheduled'=>'مجدول','awaiting_start'=>'بانتظار البدء','active'=>'نشط','end_requested'=>'طلب إنهاء الشفت','completed'=>'مكتمل','cancelled'=>'ملغي',_=>status};
+
+  Widget _buildHomePage(){
     final active=shift!=null&&['active','end_requested'].contains(shift!['status']);
     final photo=(profile?['photo_url']??'').toString();
     final photoOk=photo.startsWith('https://');
-    final driverSpeedKmh=currentPosition==null?null:currentPosition!.speed*3.6;
-    final driverMotion=motionStatusFor(state:trafficState,speedKmh:driverSpeedKmh);
-    return Scaffold(
-      backgroundColor:const Color(0xfffff8f3),
-      drawer:buildPreferencesDrawer(context),
-      appBar:AppBar(
-        leading:Builder(builder:(ctx)=>IconButton(icon:const Icon(Icons.menu),onPressed:()=>Scaffold.of(ctx).openDrawer())),
-        title:const Text('Track Biker'),
-        actions:[
-          IconButton(onPressed:()=>showNotificationsDialog(context,alerts.map((a)=>AppAlert.fromServer(a,connection:false)).map((a)=>a.toMap()).toList(),title:'إشعاراتي'),tooltip:'الإشعارات',icon:Stack(clipBehavior:Clip.none,children:[const Icon(Icons.notifications_none_rounded),if(alerts.isNotEmpty)Positioned(right:-4,top:-4,child:Container(width:9,height:9,decoration:const BoxDecoration(color:Color(0xfff47721),shape:BoxShape.circle)))])),
-          IconButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ChatInboxPage())),tooltip:'المحادثات',icon:const Icon(Icons.chat_bubble_outline)),
-          IconButton(onPressed:editProfile,tooltip:'الملف الشخصي',icon:const Icon(Icons.account_circle_outlined)),
-          IconButton(onPressed:()=>showAppSettings(context),tooltip:'الإعدادات',icon:const Icon(Icons.settings)),
-        ],
-      ),
-      body:RefreshIndicator(
-        onRefresh:()async{await loadProfile();await loadShift();},
-        child:ListView(padding:const EdgeInsets.fromLTRB(16,16,16,28),children:[
+    final unread=alerts.where((a)=>a['acknowledged_at']==null).toList();
+    unread.sort((a,b)=>(b['created_at']??'').toString().compareTo((a['created_at']??'').toString()));
+    final latestUnread=unread.isEmpty?null:unread.first;
+    final speed=currentPosition==null?null:currentPosition!.speed*3.6;
+    final motion=motionStatusFor(state:trafficState,speedKmh:speed);
+    return RefreshIndicator(
+      onRefresh:()async{await loadProfile();await loadShift();},
+      child:ListView(
+        padding:const EdgeInsets.fromLTRB(16,14,16,28),
+        children:[
+          Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+            const Text('موقعك على الخريطة',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff103b2e))),
+            TextButton.icon(onPressed:active?beginGps:_startLocalGps,icon:const Icon(Icons.my_location_rounded),label:const Text('تحديث GPS')),
+          ]),
           Container(
-            padding:const EdgeInsets.all(20),
-            decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff21160f),Color(0xffe86c16)]),borderRadius:BorderRadius.circular(23)),
-            child:Row(children:[
-              CircleAvatar(radius:31,backgroundColor:Colors.white,backgroundImage:photoOk?NetworkImage(photo):null,child:photoOk?null:const Icon(Icons.person,color:Color(0xffa84b12),size:34)),
-              const SizedBox(width:13),
-              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                const Text('أهلاً بك',style:TextStyle(color:Colors.white70)),
-                Text(profile?['full_name']??api.user?['full_name']??'السائق',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:21,fontWeight:FontWeight.w900)),
-                Text(shift?['restaurant_name']??'حساب السائق',style:const TextStyle(color:Colors.white70,fontSize:13)),
-              ])),
-              const Icon(Icons.two_wheeler_rounded,color:Color(0xffffd36a),size:42),
+            height:310,
+            clipBehavior:Clip.antiAlias,
+            decoration:BoxDecoration(color:const Color(0xffe4ece7),borderRadius:BorderRadius.circular(25),border:Border.all(color:const Color(0xffd6e3dc)),boxShadow:const [BoxShadow(color:Color(0x120b3529),blurRadius:16,offset:Offset(0,6))]),
+            child:Stack(children:[
+              TrackMapsLiveMap(drivers:currentPosition==null?[]:[
+                TrackMapLiveDriver(
+                  id:'self',name:(profile?['full_name']??api.user?['full_name']??'السائق').toString(),
+                  latitude:currentPosition!.latitude,longitude:currentPosition!.longitude,
+                  status:motion.label,speedKmh:speed??0,heading:currentPosition!.heading,
+                  color:motion.color,avatarUrl:photoOk?photo:null,
+                ),
+              ]),
+              Positioned(top:12,left:12,child:Container(
+                padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
+                decoration:BoxDecoration(color:const Color(0xff0b3529).withOpacity(.94),borderRadius:BorderRadius.circular(30)),
+                child:Row(mainAxisSize:MainAxisSize.min,children:[
+                  Icon(gpsFixAvailable?Icons.gps_fixed_rounded:Icons.gps_not_fixed_rounded,color:gpsFixAvailable?const Color(0xff65d49a):const Color(0xffffb36b),size:17),
+                  const SizedBox(width:6),
+                  Text(gpsFixAvailable?'GPS متصل':'بانتظار GPS',style:const TextStyle(color:Colors.white,fontSize:12,fontWeight:FontWeight.w800)),
+                ]),
+              )),
+              if(currentPosition==null)Positioned.fill(child:IgnorePointer(child:Center(child:Container(
+                padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),
+                decoration:BoxDecoration(color:Colors.white.withOpacity(.92),borderRadius:BorderRadius.circular(14)),
+                child:const Text('فعّل الموقع لعرض موقعك الحالي',style:TextStyle(color:Color(0xff203b30),fontWeight:FontWeight.w700)),
+              )))),
             ]),
           ),
-          const SizedBox(height:14),
-          Row(children:[
-            Expanded(child:Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(17)),child:Column(children:[
-              Icon(active?Icons.gps_fixed:Icons.gps_not_fixed,color:gpsConnected?Colors.green:Colors.orange,size:25),
-              const SizedBox(height:5),Text(gpsConnected?'متصل':'غير متصل',style:const TextStyle(fontWeight:FontWeight.w900)),
-              const Text('حالة GPS',style:TextStyle(fontSize:11,color:Colors.black54)),
-            ]))),
-            const SizedBox(width:9),
-            Expanded(child:Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(17)),child:Column(children:[
-              const Icon(Icons.schedule_rounded,color:Color(0xffa84b12),size:25),
-              const SizedBox(height:5),Text(shift==null?'—':shift!['status'].toString(),style:const TextStyle(fontWeight:FontWeight.w900)),
-              const Text('حالة الشفت',style:TextStyle(fontSize:11,color:Colors.black54)),
-            ]))),
-            const SizedBox(width:9),
-            Expanded(child:Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(17)),child:Column(children:[
-              const Icon(Icons.notifications_active_outlined,color:Color(0xffa84b12),size:25),
-              const SizedBox(height:5),Text('${alerts.where((a)=>a['acknowledged_at']==null).length}',style:const TextStyle(fontWeight:FontWeight.w900)),
-              const Text('تنبيهات جديدة',style:TextStyle(fontSize:11,color:Colors.black54)),
-            ]))),
-          ]),
-          const SizedBox(height:20),
-          if(shift==null)Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(18)),child:Text(message.isEmpty?'لا يوجد شفت حالي.':message,textAlign:TextAlign.center))
-          else ...[
-            Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(18),border:Border.all(color:const Color(0xffdce9df))),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              const Text('تفاصيل الشفت',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
-              const SizedBox(height:8),
-              Text(shift!['restaurant_name']??'المطعم',style:const TextStyle(fontSize:16,fontWeight:FontWeight.bold)),
-              const SizedBox(height:4),
-              Text('من ${baghdadDisplay(shift!['scheduled_start'])} إلى ${baghdadDisplay(shift!['scheduled_end'])}',style:const TextStyle(color:Colors.black54)),
-            ])),
-            const SizedBox(height:16),
-            FilledButton.tonalIcon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DriverNavigationPage(mapboxToken:mapboxAccessToken))),icon:const Icon(Icons.navigation_rounded),label:const Text('فتح الملاحة واختيار الوجهة')),
-            const SizedBox(height:8),
-            OutlinedButton.icon(
-              onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const TrackMapsPrototypePage())),
-              icon:const Icon(Icons.explore_rounded),
-              label:const Text('تجربة Track Maps الجديدة'),
+          const SizedBox(height:13),
+          SizedBox(
+            height:56,
+            child:FilledButton.icon(
+              onPressed:()=>setState(()=>selectedTab=1),
+              icon:const Icon(Icons.navigation_rounded,size:23),
+              label:const Text('ابدأ الملاحة',style:TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
+              style:FilledButton.styleFrom(backgroundColor:const Color(0xffe8751a),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(17))),
             ),
-            const SizedBox(height:10),
-            Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
-              const Text('موقعي المباشر',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
-              TextButton.icon(onPressed:beginGps,icon:const Icon(Icons.my_location),label:const Text('تحديث GPS')),
-            ]),
-            if(currentPosition!=null)Container(height:270,clipBehavior:Clip.antiAlias,decoration:BoxDecoration(borderRadius:BorderRadius.circular(20)),child:TrackMapsLiveMap(drivers:[TrackMapLiveDriver(id:'self',name:(profile?['full_name']??api.user?['full_name']??'السائق').toString(),latitude:currentPosition!.latitude,longitude:currentPosition!.longitude,status:driverMotion.label,speedKmh:driverSpeedKmh??0,heading:currentPosition!.heading,color:driverMotion.color,avatarUrl:photoOk?photo:null)])) else Container(height:170,decoration:BoxDecoration(color:const Color(0xffe5ece8),borderRadius:BorderRadius.circular(20)),child:const Center(child:Text('بانتظار تحديد موقع GPS...'))),
-            const SizedBox(height:10),
-            Card(color:gpsConnected?const Color(0xffe8f5ec):const Color(0xfffff3e0),child:ListTile(leading:Icon(gpsConnected?Icons.gps_fixed:Icons.gps_off,color:gpsConnected?Colors.green:Colors.deepOrange),title:Text(gpsConnected?'الاتصال بالخادم يعمل':'تحقق من اتصال GPS والخادم'),subtitle:Text(lastGpsSuccess==null?'لم يصل تحديث موقع ناجح بعد':'آخر إرسال ناجح: ${lastGpsSuccess!.toLocal().toString().substring(11,19)}'))),
-            if(currentPosition!=null)Card(
-              color:driverMotion.color.withOpacity(.10),
-              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:BorderSide(color:driverMotion.color.withOpacity(.35))),
-              child:Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:13),child:Row(children:[
-                Container(width:46,height:46,decoration:BoxDecoration(color:driverMotion.color.withOpacity(.16),borderRadius:BorderRadius.circular(14)),child:Icon(driverMotion.icon,color:driverMotion.color,size:27)),
+          ),
+          const SizedBox(height:14),
+          Container(
+            padding:const EdgeInsets.all(16),
+            decoration:BoxDecoration(
+              color:const Color(0xff0b3529),
+              borderRadius:BorderRadius.circular(22),
+              gradient:const LinearGradient(begin:Alignment.centerLeft,end:Alignment.centerRight,colors:[Color(0xff0b3529),Color(0xff14543e)]),
+              boxShadow:const [BoxShadow(color:Color(0x1c0b3529),blurRadius:14,offset:Offset(0,5))],
+            ),
+            child:Column(children:[
+              Row(children:[
+                CircleAvatar(radius:27,backgroundColor:Colors.white,backgroundImage:photoOk?NetworkImage(photo):null,child:photoOk?null:const Icon(Icons.person_rounded,color:Color(0xffa84b12),size:30)),
                 const SizedBox(width:12),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                  Text(driverMotion.label,style:TextStyle(fontWeight:FontWeight.w900,color:driverMotion.color,fontSize:16)),
-                  const Text('تقدير الحركة من GPS؛ الازدحام محتمل بعد بطء مستمر',style:TextStyle(fontSize:11,color:Colors.black54)),
+                  const Text('السائق',style:TextStyle(color:Color(0xffc5d9cf),fontSize:12)),
+                  Text(profile?['full_name']??api.user?['full_name']??'السائق',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:19,fontWeight:FontWeight.w900)),
+                  Text(shift?['restaurant_name']??'حساب السائق',style:const TextStyle(color:Color(0xffc5d9cf),fontSize:12)),
                 ])),
-                Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
-                  Text(driverSpeedKmh==null?'—':driverSpeedKmh.toStringAsFixed(0),style:TextStyle(fontSize:25,fontWeight:FontWeight.w900,color:driverMotion.color)),
-                  const Text('كم/س',style:TextStyle(fontSize:11,color:Colors.black54)),
-                ]),
-              ])),
-            ),
-            if(message.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(message,style:const TextStyle(color:Colors.black54))),
-            const SizedBox(height:12),
-            if(shift!['status']=='awaiting_start')FilledButton(onPressed:start,child:const Text('بدء الشفت والتتبع')),
-            if(shift!['status']=='scheduled')const Center(child:Text('ينتظر موعد بداية الشفت')),
-            if(shift!['status']=='active')FilledButton(onPressed:busy?null:requestEnd,child:const Text('طلب إنهاء الشفت')),
-            if(shift!['status']=='active')OutlinedButton(onPressed:beginGps,child:const Text('إعادة تفعيل GPS')),
-            if(shift!['status']=='end_requested')const Center(child:Text('طلبك بانتظار موافقة المدير')),
-          ],
-          if(alerts.isNotEmpty) ...[
+              ]),
+              const Padding(padding:EdgeInsets.symmetric(vertical:13),child:Divider(color:Color(0x557ca995),height:1)),
+              Row(children:[
+                Expanded(child:_homeInfo(Icons.schedule_rounded,'الشفت',shift==null?'لا يوجد شفت':shiftStatusLabel(shift!['status'].toString()))),
+                Container(width:1,height:42,color:const Color(0x557ca995)),
+                Expanded(child:_homeInfo(Icons.gps_fixed_rounded,'GPS',gpsFixAvailable?'متصل':'غير متصل',valueColor:gpsFixAvailable?const Color(0xff75e0a5):const Color(0xffffbf83))),
+                Container(width:1,height:42,color:const Color(0x557ca995)),
+                Expanded(child:_homeInfo(Icons.speed_rounded,'الحركة',speed==null?'—':'${speed.toStringAsFixed(0)} كم/س')),
+              ]),
+              if(shift!=null)...[
+                const SizedBox(height:12),
+                Align(alignment:Alignment.centerRight,child:Text('من ${baghdadDisplay(shift!['scheduled_start'])} إلى ${baghdadDisplay(shift!['scheduled_end'])}',style:const TextStyle(color:Color(0xffe4eee9),fontSize:12))),
+                if(shift!['status']=='awaiting_start')Padding(padding:const EdgeInsets.only(top:10),child:FilledButton(onPressed:start,child:const Text('بدء الشفت'))),
+                if(shift!['status']=='scheduled')const Padding(padding:EdgeInsets.only(top:8),child:Align(alignment:Alignment.centerRight,child:Text('ينتظر موعد بداية الشفت',style:TextStyle(color:Color(0xffe4eee9),fontSize:12)))),
+                if(shift!['status']=='active')Padding(padding:const EdgeInsets.only(top:10),child:Row(children:[
+                  Expanded(child:OutlinedButton(onPressed:beginGps,style:OutlinedButton.styleFrom(foregroundColor:Colors.white,side:const BorderSide(color:Color(0xffa9c9b8))),child:const Text('إعادة تفعيل GPS'))),
+                  const SizedBox(width:8),
+                  Expanded(child:FilledButton(onPressed:busy?null:requestEnd,child:const Text('طلب إنهاء الشفت'))),
+                ])),
+                if(shift!['status']=='end_requested')const Padding(padding:EdgeInsets.only(top:8),child:Align(alignment:Alignment.centerRight,child:Text('طلب إنهاء الشفت بانتظار موافقة المدير',style:TextStyle(color:Color(0xffe4eee9),fontSize:12)))),
+              ],
+            ]),
+          ),
+          if(message.isNotEmpty)Padding(padding:const EdgeInsets.only(top:10),child:Text(message,style:const TextStyle(color:Color(0xff34443b),fontWeight:FontWeight.w600))),
+          if(latestUnread!=null)...[
             const SizedBox(height:18),
-            const Text('تنبيهات الإدارة',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(0xff173b2f))),
-            ...alerts.take(8).map((a)=>Card(color:a['acknowledged_at']==null?const Color(0xfffff3e0):Colors.white,child:ListTile(
-              leading:Icon(a['severity']=='urgent'?Icons.warning_rounded:Icons.notifications_active_rounded,color:a['severity']=='urgent'?Colors.red:Colors.deepOrange),
-              title:Text(a['title']??'تنبيه'),subtitle:Text(a['message']??''),
-              trailing:a['acknowledged_at']==null?TextButton(onPressed:()=>acknowledgeAlert(a['id'].toString()),child:const Text('تم الاطلاع')):const Icon(Icons.check_circle,color:Colors.green),
-            ))),
+            const Text('آخر تنبيه غير مقروء',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900,color:Color(0xff103b2e))),
+            Card(
+              color:const Color(0xfffff0df),
+              elevation:0,
+              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:Color(0xffffd5b0))),
+              child:ListTile(
+                leading:const CircleAvatar(backgroundColor:Color(0xffffdfc4),child:Icon(Icons.notifications_active_rounded,color:Color(0xffc85a16))),
+                title:Text((latestUnread['title']??'تنبيه من الإدارة').toString(),style:const TextStyle(color:Color(0xff552b12),fontWeight:FontWeight.w900)),
+                subtitle:Text((latestUnread['message']??'').toString(),style:const TextStyle(color:Color(0xff69442e))),
+                trailing:IconButton(tooltip:'تم الاطلاع',onPressed:()=>acknowledgeAlert(latestUnread['id'].toString()),icon:const Icon(Icons.check_circle_outline,color:Color(0xffa84b12))),
+              ),
+            ),
           ],
-        ]),
+        ],
+      ),
+    );
+  }
+
+  Widget _homeInfo(IconData icon,String label,String value,{Color valueColor=Colors.white})=>Padding(
+    padding:const EdgeInsets.symmetric(horizontal:5),
+    child:Column(children:[
+      Icon(icon,color:const Color(0xffffbd78),size:19),
+      const SizedBox(height:5),
+      Text(value,textAlign:TextAlign.center,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:valueColor,fontWeight:FontWeight.w900,fontSize:13)),
+      Text(label,style:const TextStyle(color:Color(0xffc5d9cf),fontSize:11)),
+    ]),
+  );
+
+  Widget _buildMapTab()=>const TrackMapsPrototypePage();
+
+  Widget _buildMessagesTab()=>const ChatInboxPage();
+
+  Widget _buildAlertsTab(){
+    final ordered=List<Map<String,dynamic>>.from(alerts);
+    ordered.sort((a,b)=>(b['created_at']??'').toString().compareTo((a['created_at']??'').toString()));
+    return ListView(
+      padding:const EdgeInsets.all(16),
+      children:[
+        const Text('التنبيهات',style:TextStyle(fontSize:22,fontWeight:FontWeight.w900,color:Color(0xff103b2e))),
+        const SizedBox(height:10),
+        if(ordered.isEmpty)const Center(child:Padding(padding:EdgeInsets.all(30),child:Text('لا توجد تنبيهات حالياً',style:TextStyle(color:Color(0xff52645b))))),
+        ...ordered.map((a)=>Card(
+          color:a['acknowledged_at']==null?const Color(0xfffff0df):Colors.white,
+          child:ListTile(
+            leading:Icon(a['severity']=='urgent'?Icons.warning_rounded:Icons.notifications_active_rounded,color:a['severity']=='urgent'?Colors.red:const Color(0xffd76a1c)),
+            title:Text((a['title']??'تنبيه').toString(),style:const TextStyle(color:Color(0xff173b2f),fontWeight:FontWeight.w800)),
+            subtitle:Text((a['message']??'').toString(),style:const TextStyle(color:Color(0xff52645b))),
+            trailing:a['acknowledged_at']==null?TextButton(onPressed:()=>acknowledgeAlert(a['id'].toString()),child:const Text('تم الاطلاع')):const Icon(Icons.check_circle,color:Colors.green),
+          ),
+        )),
+      ],
+    );
+  }
+
+  Widget _buildAccountTab(){
+    final photo=(profile?['photo_url']??'').toString();
+    final photoOk=photo.startsWith('https://');
+    return ListView(padding:const EdgeInsets.all(16),children:[
+      const Text('الحساب',style:TextStyle(fontSize:22,fontWeight:FontWeight.w900,color:Color(0xff103b2e))),
+      const SizedBox(height:14),
+      Card(child:ListTile(
+        leading:CircleAvatar(radius:28,backgroundImage:photoOk?NetworkImage(photo):null,child:photoOk?null:const Icon(Icons.person)),
+        title:Text(profile?['full_name']??api.user?['full_name']??'السائق',style:const TextStyle(fontWeight:FontWeight.w900)),
+        subtitle:Text(profile?['phone']??api.user?['username']??'حساب السائق'),
+        trailing:IconButton(onPressed:editProfile,icon:const Icon(Icons.edit_outlined)),
+      )),
+      Card(child:Column(children:[
+        ListTile(leading:const Icon(Icons.person_outline),title:const Text('تعديل الملف الشخصي'),onTap:editProfile),
+        const Divider(height:1),
+        ListTile(leading:const Icon(Icons.lock_outline),title:const Text('تغيير كلمة المرور'),onTap:()=>showChangePasswordDialog(context)),
+        const Divider(height:1),
+        ListTile(leading:const Icon(Icons.settings_outlined),title:const Text('إعدادات التطبيق'),onTap:()=>showAppSettings(context)),
+        const Divider(height:1),
+        Builder(builder:(drawerContext)=>ListTile(leading:const Icon(Icons.tune_rounded),title:const Text('المظهر واللغة'),onTap:()=>Scaffold.of(drawerContext).openDrawer())),
+        const Divider(height:1),
+        ListTile(leading:const Icon(Icons.logout_rounded,color:Colors.red),title:const Text('تسجيل الخروج',style:TextStyle(color:Colors.red)),onTap:()async{await clearSession();if(mounted)Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=>const LoginPage()),(route)=>false);}),
+      ])),
+    ]);
+  }
+
+  Widget _buildSelectedTab()=>IndexedStack(
+    index:selectedTab,
+    children:[_buildHomePage(),_buildMapTab(),_buildMessagesTab(),_buildAlertsTab(),_buildAccountTab()],
+  );
+  @override Widget build(BuildContext context){
+    final unreadCount=alerts.where((a)=>a['acknowledged_at']==null).length;
+    return Scaffold(
+      backgroundColor:const Color(0xfffff8f2),
+      drawer:buildPreferencesDrawer(context),
+      appBar:AppBar(
+        leading:Builder(builder:(ctx)=>IconButton(icon:const Icon(Icons.menu_rounded),onPressed:()=>Scaffold.of(ctx).openDrawer())),
+        title:const Text('Track Biker'),
+        actions:[
+          IconButton(onPressed:()=>setState(()=>selectedTab=3),tooltip:'التنبيهات',icon:Stack(clipBehavior:Clip.none,children:[
+            const Icon(Icons.notifications_none_rounded),
+            if(unreadCount>0)Positioned(right:-4,top:-4,child:Container(width:9,height:9,decoration:const BoxDecoration(color:Color(0xffff9a42),shape:BoxShape.circle))),
+          ])),
+        ],
+      ),
+      body:_buildSelectedTab(),
+      bottomNavigationBar:NavigationBar(
+        height:72,
+        selectedIndex:selectedTab,
+        onDestinationSelected:(index)=>setState(()=>selectedTab=index),
+        destinations:[
+          const NavigationDestination(icon:Icon(Icons.home_outlined),selectedIcon:Icon(Icons.home_rounded),label:'الرئيسية'),
+          const NavigationDestination(icon:Icon(Icons.map_outlined),selectedIcon:Icon(Icons.map_rounded),label:'الخريطة'),
+          const NavigationDestination(icon:Icon(Icons.chat_bubble_outline_rounded),selectedIcon:Icon(Icons.chat_bubble_rounded),label:'الرسائل'),
+          NavigationDestination(icon:Badge(isLabelVisible:unreadCount>0,label:Text(unreadCount>9?'9+':'$unreadCount'),child:const Icon(Icons.notifications_none_rounded)),selectedIcon:Badge(isLabelVisible:unreadCount>0,label:Text(unreadCount>9?'9+':'$unreadCount'),child:const Icon(Icons.notifications_rounded)),label:'التنبيهات'),
+          const NavigationDestination(icon:Icon(Icons.person_outline_rounded),selectedIcon:Icon(Icons.person_rounded),label:'الحساب'),
+        ],
       ),
     );
   }
