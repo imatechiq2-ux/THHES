@@ -138,7 +138,7 @@ export function registerStorageRoutes(app: Express, auth: RequestHandler, pool: 
     const extension = MIME_EXTENSIONS[contentType];
     if (!extension) return res.status(415).json({ error: "unsupported_media_type" });
     const isImage = contentType.startsWith("image/");
-    if ((purpose === "biker_photo" || purpose === "employee_document") && (!isImage || sizeBytes > MAX_IMAGE_BYTES)) {
+    if ((purpose === "biker_photo" || purpose === "employee_document" || purpose === "biker_road_report") && (!isImage || sizeBytes > MAX_IMAGE_BYTES)) {
       return res.status(413).json({ error: "image_limit_exceeded" });
     }
     if (purpose === "message_media" && sizeBytes > (isImage ? MAX_IMAGE_BYTES : MAX_AUDIO_BYTES)) {
