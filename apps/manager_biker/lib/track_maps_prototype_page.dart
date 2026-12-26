@@ -677,8 +677,24 @@ class TrackMapLiveDriver {
   });
 }
 
+class TrackMapRoadReport {
+  final String id;
+  final String type;
+  final String status;
+  final String bikerName;
+  final double latitude;
+  final double longitude;
+
+  const TrackMapRoadReport({
+    required this.id, required this.type, required this.status,
+    required this.bikerName, required this.latitude, required this.longitude,
+  });
+}
+
 class TrackMapsLiveMap extends StatefulWidget {
   final List<TrackMapLiveDriver> drivers;
+  final List<TrackMapRoadReport> roadReports;
+  final ValueChanged<TrackMapRoadReport>? onRoadReportTap;
   final String mapboxToken;
   final double? restaurantLatitude;
   final double? restaurantLongitude;
@@ -687,6 +703,8 @@ class TrackMapsLiveMap extends StatefulWidget {
   const TrackMapsLiveMap({
     super.key,
     required this.drivers,
+    this.roadReports = const [],
+    this.onRoadReportTap,
     this.mapboxToken = '',
     this.restaurantLatitude,
     this.restaurantLongitude,
@@ -708,6 +726,8 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
   final Map<String, String> _symbolDriverIds = {};
   final Map<String, String> _avatarImageNames = {};
   final Map<String, String> _avatarUrls = {};
+  final Map<String, Symbol> _roadReportSymbols = {};
+  final Map<String, String> _symbolRoadReportIds = {};
   Symbol? _restaurantSymbol;
   bool _styleLoaded = false;
   bool _hasFitted = false;
@@ -731,6 +751,8 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
   List<LatLng> get _knownPoints => [
         for (final driver in widget.drivers)
           LatLng(driver.latitude, driver.longitude),
+        for (final report in widget.roadReports)
+          LatLng(report.latitude, report.longitude),
         if (widget.restaurantLatitude != null &&
             widget.restaurantLongitude != null)
           LatLng(widget.restaurantLatitude!, widget.restaurantLongitude!),
@@ -740,6 +762,7 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
     final ids = widget.drivers.map((driver) => driver.id).toList()..sort();
     return [
       ...ids,
+      ...widget.roadReports.map((report) => 'report:${report.id}:${report.latitude}:${report.longitude}'),
       'restaurant:${widget.restaurantLatitude},${widget.restaurantLongitude}',
     ].join('|');
   }
@@ -819,6 +842,15 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
   }
 
   void _handleSymbolTap(Symbol symbol) {
+    final reportId = _symbolRoadReportIds[symbol.id];
+    if (reportId != null) {
+      TrackMapRoadReport? report;
+      for (final item in widget.roadReports) {
+        if (item.id == reportId) { report = item; break; }
+      }
+      if (report != null) widget.onRoadReportTap?.call(report);
+      return;
+    }
     final id = _symbolDriverIds[symbol.id];
     if (id == null || !mounted) return;
     setState(() {
@@ -883,6 +915,44 @@ class _TrackMapsLiveMapState extends State<TrackMapsLiveMap> {
           final created = await map.addSymbol(options);
           _driverSymbols[driver.id] = created;
           _symbolDriverIds[created.id] = driver.id;
+        } catch (_) {}
+      }
+    }
+
+    final activeReportIds = widget.roadReports.map((r) => r.id).toSet();
+    for (final id in _roadReportSymbols.keys.where((id) => !activeReportIds.contains(id)).toList()) {
+      final symbol = _roadReportSymbols.remove(id);
+      if (symbol != null) {
+        _symbolRoadReportIds.remove(symbol.id);
+        try { await map.removeSymbol(symbol); } catch (_) {}
+      }
+    }
+    for (final report in widget.roadReports) {
+      final options = SymbolOptions(
+        geometry: LatLng(report.latitude, report.longitude),
+        textField: report.status == 'new' ? '⚠ بلاغ جديد' : '⚑ بلاغ',
+        textSize: 13,
+        textColor: report.status == 'new' ? '#B42318' : '#B45309',
+        textHaloColor: '#FFFFFF',
+        textHaloWidth: 3,
+        textAnchor: 'bottom',
+        textOffset: const Offset(0, 0.35),
+      );
+      final existing = _roadReportSymbols[report.id];
+      try {
+        if (existing == null) {
+          final created = await map.addSymbol(options);
+          _roadReportSymbols[report.id] = created;
+          _symbolRoadReportIds[created.id] = report.id;
+        } else {
+          await map.updateSymbol(existing, options);
+        }
+      } catch (_) {
+        _roadReportSymbols.remove(report.id);
+        try {
+          final created = await map.addSymbol(options);
+          _roadReportSymbols[report.id] = created;
+          _symbolRoadReportIds[created.id] = report.id;
         } catch (_) {}
       }
     }
