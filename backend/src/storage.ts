@@ -92,7 +92,20 @@ async function canAccessPath(pool: Pool, user: Claims, path: string) {
     return assertRestaurantBiker(pool, restaurantId, bikerId);
   }
 
-  if (parts[0] === "road-reports") {\n    const [, restaurantId, bikerId] = parts;\n    if (user.role === "biker") { if (user.sub !== bikerId || user.restaurantId !== restaurantId) return false; }\n    else if (user.role === "restaurant") { const owner = await pool.query("select 1 from restaurants where id=$1 and owner_user_id=$2 and active=true", [restaurantId, user.sub]); if (!owner.rowCount) return false; }\n    else if (user.role !== "admin") return false;\n    return assertRestaurantBiker(pool, restaurantId, bikerId);\n  }\n\n  if (parts[0] === "messages") {
+  if (parts[0] === "road-reports") {
+    const [, restaurantId, bikerId] = parts;
+    if (user.role === "biker") {
+      if (user.sub !== bikerId || user.restaurantId !== restaurantId) return false;
+    } else if (user.role === "restaurant") {
+      const owner = await pool.query(
+        "select 1 from restaurants where id=$1 and owner_user_id=$2 and active=true",
+        [restaurantId, user.sub],
+      );
+      if (!owner.rowCount) return false;
+    } else if (user.role !== "admin") return false;
+    return assertRestaurantBiker(pool, restaurantId, bikerId);
+  }
+\n  if (parts[0] === "messages") {
     const [, restaurantId, bikerId] = parts;
     if (user.role === "biker") {
       if (user.sub !== bikerId || user.restaurantId !== restaurantId) return false;
