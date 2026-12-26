@@ -14,6 +14,7 @@ import { pool } from "./db.js";
 import { notifyUser } from "./notifications.js";
 import { registerStorageRoutes } from "./storage.js";
 import { registerChatRoutes } from "./chat.js";
+import { registerRoadReportRoutes } from "./road_reports.js";
 
 const app=express();
 const httpServer=createServer(app);
@@ -30,6 +31,7 @@ function auth(req:any,res:any,next:any){try{const h=req.headers.authorization??"
 function roles(...allowed:Role[]){return (req:any,res:any,next:any)=>allowed.includes(req.user.role)?next():res.status(403).json({error:"forbidden"});}
 registerStorageRoutes(app, auth, pool);
 registerChatRoutes(app, auth, pool, io);
+registerRoadReportRoutes(app, auth, pool, io, notifyUser);
 app.get("/health",(_req,res)=>res.json({ok:true,service:"track-biker-api",time:new Date().toISOString()}));
 app.post("/v1/device-tokens",auth,async(req:any,res)=>{
  const parsed=z.object({token:z.string().min(20),platform:z.enum(["android","ios"])}).safeParse(req.body);
