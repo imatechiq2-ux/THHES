@@ -95,7 +95,7 @@ export function registerRoadReportRoutes(
     if (!restaurant.rowCount) return res.status(403).json({ error: "restaurant_not_configured" });
     await ensureTable();
     const result = await pool.query(
-      "select rr.*,u.full_name as biker_name,p.photo_url from biker_road_reports rr join users u on u.id=rr.biker_user_id left join biker_profiles p on p.biker_user_id=rr.biker_user_id where rr.restaurant_id=$1 order by rr.created_at desc limit 200",
+      "select rr.*,u.full_name as biker_name,p.photo_url from biker_road_reports rr join users u on u.id=rr.biker_user_id left join biker_profiles p on p.user_id=rr.biker_user_id where rr.restaurant_id=$1 order by rr.created_at desc limit 200",
       [restaurant.rows[0].id],
     );
     return res.json({ reports: result.rows });
