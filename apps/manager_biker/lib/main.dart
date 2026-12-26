@@ -763,8 +763,8 @@ class _ManagerPageState extends State<ManagerPage>{
 
   final GlobalKey<ManagerShellState> shellKey = GlobalKey<ManagerShellState>();
   double? restaurantLat, restaurantLng;
-  List<Map<String,dynamic>> locations=[];List<Map<String,dynamic>> requests=[];List<Map<String,dynamic>> bikers=[];List<Map<String,dynamic>> shifts=[];List<Map<String,dynamic>> alerts=[];List<Map<String,dynamic>> connectivityAlerts=[];List<Map<String,dynamic>> reports=[];Timer? timer;io.Socket? socket;String? error;
-  @override void initState(){super.initState();load();loadRestaurantLocation();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:location',(data){if(data is Map){final incoming=Map<String,dynamic>.from(data);Map<String,dynamic>? biker;for(final item in bikers){if(item['id']==incoming['biker_user_id']){biker=item;break;}}final name=(incoming['biker_name']??incoming['full_name']??biker?['full_name']??'سائق').toString();incoming['biker_name']=name.isEmpty?'سائق':name;incoming['photo_url']??=biker?['photo_url'];if(mounted)setState(()=>locations=[...locations.where((x)=>x['biker_user_id']!=incoming['biker_user_id']),incoming]);}else{load();}});socket!.on('biker:connectivity',(data){if(data is Map){final incoming=Map<String,dynamic>.from(data);if(mounted)setState(()=>connectivityAlerts=[incoming,...connectivityAlerts.where((a)=>a['id']!=incoming['id'])]);}});socket!.on('shift:end_request',(_)=>load());timer=Timer.periodic(const Duration(seconds:15),(_)=>load());}
+  List<Map<String,dynamic>> locations=[];List<Map<String,dynamic>> requests=[];List<Map<String,dynamic>> bikers=[];List<Map<String,dynamic>> shifts=[];List<Map<String,dynamic>> alerts=[];List<Map<String,dynamic>> connectivityAlerts=[];List<Map<String,dynamic>> reports=[];List<Map<String,dynamic>> roadReports=[];Timer? timer;io.Socket? socket;String? error;
+  @override void initState(){super.initState();load();loadRestaurantLocation();socket=io.io(apiBase,io.OptionBuilder().setTransports(['websocket']).setAuth({'token':api.token}).enableAutoConnect().build());socket!.on('biker:location',(data){if(data is Map){final incoming=Map<String,dynamic>.from(data);Map<String,dynamic>? biker;for(final item in bikers){if(item['id']==incoming['biker_user_id']){biker=item;break;}}final name=(incoming['biker_name']??incoming['full_name']??biker?['full_name']??'سائق').toString();incoming['biker_name']=name.isEmpty?'سائق':name;incoming['photo_url']??=biker?['photo_url'];if(mounted)setState(()=>locations=[...locations.where((x)=>x['biker_user_id']!=incoming['biker_user_id']),incoming]);}else{load();}});socket!.on('biker:connectivity',(data){if(data is Map){final incoming=Map<String,dynamic>.from(data);if(mounted)setState(()=>connectivityAlerts=[incoming,...connectivityAlerts.where((a)=>a['id']!=incoming['id'])]);}});socket!.on('shift:end_request',(_)=>load());socket!.on('biker:road_report',(data){if(data is Map&&mounted){final report=Map<String,dynamic>.from(data);setState(()=>roadReports=[report,...roadReports.where((x)=>x['id']!=report['id'])]);}});socket!.on('biker:road_report_update',(_)=>loadRoadReports());timer=Timer.periodic(const Duration(seconds:15),(_)=>load());}
   Future<void> loadRestaurantLocation() async {
     try {
       // Existing restaurant weather endpoint returns the restaurant's saved coordinates.
@@ -837,7 +837,127 @@ class _ManagerPageState extends State<ManagerPage>{
     );
   }
 
-  Future<void> load()async{try{final a=await api.request('GET','/v1/restaurant/live-locations');final b=await api.request('GET','/v1/restaurant/shift-end-requests');final c=await api.request('GET','/v1/restaurant/bikers');final d=await api.request('GET','/v1/restaurant/shifts');final e=await api.request('GET','/v1/restaurant/alerts');final f=await api.request('GET','/v1/restaurant/reports/shifts');final g=await api.request('GET','/v1/restaurant/connectivity-alerts');if(mounted)setState(()=>{connectivityAlerts=List<Map<String,dynamic>>.from(g['alerts']),locations=List<Map<String,dynamic>>.from(a['locations']).map((loc){Map<String,dynamic>? matched;for(final candidate in List<Map<String,dynamic>>.from(c['bikers'])){if(candidate['id']==loc['biker_user_id']){matched=candidate;break;}}return {...loc,'photo_url':loc['photo_url']??matched?['photo_url']};}).toList(),requests=List<Map<String,dynamic>>.from(b['requests']),bikers=List<Map<String,dynamic>>.from(c['bikers']),shifts=List<Map<String,dynamic>>.from(d['shifts']),alerts=List<Map<String,dynamic>>.from(e['alerts']),reports=List<Map<String,dynamic>>.from(f['reports']),error=null});}catch(e){if(mounted)setState(()=>error=e.toString());}}
+  Future<void> load()async{try{final a=await api.request('GET','/v1/restaurant/live-locations');final b=await api.request('GET','/v1/restaurant/shift-end-requests');final c=await api.request('GET','/v1/restaurant/bikers');final d=await api.request('GET','/v1/restaurant/shifts');final e=await api.request('GET','/v1/restaurant/alerts');final f=await api.request('GET','/v1/restaurant/reports/shifts');final g=await api.request('GET','/v1/restaurant/connectivity-alerts');final rr=await api.request('GET','/v1/restaurant/road-reports');if(mounted)setState(()=>{roadReports=List<Map<String,dynamic>>.from(rr['reports']??[]),connectivityAlerts=List<Map<String,dynamic>>.from(g['alerts']),locations=List<Map<String,dynamic>>.from(a['locations']).map((loc){Map<String,dynamic>? matched;for(final candidate in List<Map<String,dynamic>>.from(c['bikers'])){if(candidate['id']==loc['biker_user_id']){matched=candidate;break;}}return {...loc,'photo_url':loc['photo_url']??matched?['photo_url']};}).toList(),requests=List<Map<String,dynamic>>.from(b['requests']),bikers=List<Map<String,dynamic>>.from(c['bikers']),shifts=List<Map<String,dynamic>>.from(d['shifts']),alerts=List<Map<String,dynamic>>.from(e['alerts']),reports=List<Map<String,dynamic>>.from(f['reports']),error=null});}catch(e){if(mounted)setState(()=>error=e.toString());}}
+
+
+  Future<void> loadRoadReports() async {
+    try {
+      final result=await api.request('GET','/v1/restaurant/road-reports');
+      if(!mounted)return;
+      setState(()=>roadReports=List<Map<String,dynamic>>.from(result['reports']??[]));
+    } catch(e) {
+      if(mounted)setState(()=>error='تعذر تحميل بلاغات الطريق: $e');
+    }
+  }
+
+  String _roadReportType(String? type)=>const {
+    'traffic':'ازدحام مروري','accident':'حادث','road_closed':'طريق مغلق',
+    'checkpoint':'سيطرة أو نقطة تفتيش','obstacle':'عائق على الطريق','other':'أخرى',
+  }[type]??'بلاغ طريق';
+
+  String _roadReportStatus(String? status)=>const {
+    'new':'جديد','acknowledged':'تم الاستلام','resolved':'تم الحل','dismissed':'مستبعد',
+  }[status]??'غير معروف';
+
+  Future<void> updateRoadReport(Map<String,dynamic> report,String status,String note) async {
+    try {
+      await api.request('PATCH','/v1/restaurant/road-reports/${report['id']}',body:{
+        'status':status,'managerNote':note,
+      });
+      await loadRoadReports();
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم تحديث حالة البلاغ وإبلاغ السائق.')));
+    } catch(e) {
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تحديث البلاغ: $e')));
+    }
+  }
+
+  Future<void> showRoadReportImage(String path) async {
+    try {
+      final signed=await api.request('POST','/v1/storage/download-url',body:{'path':path});
+      if(!mounted)return;
+      showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+        title:const Text('صورة البلاغ'),
+        content:InteractiveViewer(child:Image.network(signed['signedUrl'].toString(),fit:BoxFit.contain,errorBuilder:(_,__,___)=>const Text('تعذر تحميل الصورة.'))),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))],
+      ));
+    } catch(e) {
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر فتح صورة البلاغ: $e')));
+    }
+  }
+
+  Future<void> showRoadReportMap(Map<String,dynamic> report) async {
+    final lat=double.tryParse(report['latitude']?.toString()??'');
+    final lng=double.tryParse(report['longitude']?.toString()??'');
+    if(lat==null||lng==null){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('إحداثيات البلاغ غير متوفرة.')));return;}
+    final name=(report['biker_name']??'السائق').toString();
+    final driver=LiveDriver(
+      info:Driver.fromServer(biker:{'id':report['biker_user_id'],'full_name':name,'phone':''},location:{'latitude':lat,'longitude':lng,'speed':0},onShift:true,gpsEnabled:true),
+      id:report['biker_user_id'].toString(),lat:lat,lng:lng,
+    );
+    await Navigator.push(context,MaterialPageRoute(builder:(_)=>Scaffold(
+      appBar:AppBar(title:Text('موقع البلاغ • $name')),
+      body:TrackMapsLiveMap(
+        mapboxToken:mapboxAccessToken,
+        drivers:[TrackMapLiveDriver(id:driver.id,name:name,latitude:lat,longitude:lng,status:'موقع البلاغ',speedKmh:0,color:const Color(0xffd97706),heading:0)],
+        restaurantLatitude:restaurantLat,restaurantLongitude:restaurantLng,
+      ),
+    )));
+  }
+
+  Future<void> showRoadReports() async {
+    await loadRoadReports();
+    if(!mounted)return;
+    await showDialog<void>(context:context,builder:(dialogContext)=>StatefulBuilder(builder:(ctx,refresh){
+      final sorted=[...roadReports]..sort((a,b){
+        final aNew=a['status']=='new'?0:1,bNew=b['status']=='new'?0:1;
+        return aNew.compareTo(bNew);
+      });
+      return AlertDialog(
+        title:Row(children:[
+          const Expanded(child:Text('بلاغات الطريق')),
+          IconButton(onPressed:()async{await loadRoadReports();refresh((){});},icon:const Icon(Icons.refresh)),
+        ]),
+        content:SizedBox(width:560,height:600,child:sorted.isEmpty
+          ?const Center(child:Text('لا توجد بلاغات طريق حتى الآن.'))
+          :ListView.separated(itemCount:sorted.length,separatorBuilder:(_,__)=>const Divider(),itemBuilder:(context,index){
+            final report=sorted[index];
+            final status=(report['status']??'new').toString();
+            final created=report['created_at']?.toString();
+            final date=created==null?'':DateTime.tryParse(created)?.toLocal().toString().substring(0,16)??created;
+            final note=TextEditingController(text:(report['manager_note']??'').toString());
+            final lat=report['latitude'],lng=report['longitude'];
+            return Card(
+              child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Row(children:[
+                  const Icon(Icons.report_problem,color:Color(0xffd97706)),
+                  const SizedBox(width:8),
+                  Expanded(child:Text(_roadReportType(report['report_type']?.toString()),style:const TextStyle(fontWeight:FontWeight.w900))),
+                  Chip(label:Text(_roadReportStatus(status))),
+                ]),
+                Text('السائق: ${report['biker_name']??'غير معروف'}'),
+                if(date.isNotEmpty)Text('وقت البلاغ: $date',style:const TextStyle(fontSize:12,color:Colors.grey)),
+                if(report['description']?.toString().isNotEmpty==true)Padding(padding:const EdgeInsets.only(top:6),child:Text(report['description'].toString())),
+                Text('الموقع: $lat, $lng',style:const TextStyle(fontSize:12)),
+                Wrap(spacing:4,children:[
+                  TextButton.icon(onPressed:()=>showRoadReportMap(report),icon:const Icon(Icons.map_outlined),label:const Text('عرض الموقع')),
+                  if(report['image_path']!=null)TextButton.icon(onPressed:()=>showRoadReportImage(report['image_path'].toString()),icon:const Icon(Icons.image_outlined),label:const Text('عرض الصورة')),
+                ]),
+                if(status=='new'||status=='acknowledged')...[
+                  TextField(controller:note,maxLength:500,decoration:const InputDecoration(labelText:'ملاحظة للإدارة / السائق',isDense:true)),
+                  Wrap(alignment:WrapAlignment.end,children:[
+                    TextButton(onPressed:()=>updateRoadReport(report,'dismissed',note.text),child:const Text('استبعاد')),
+                    TextButton(onPressed:()=>updateRoadReport(report,'acknowledged',note.text),child:const Text('استلام البلاغ')),
+                    FilledButton(onPressed:()=>updateRoadReport(report,'resolved',note.text),child:const Text('تم الحل')),
+                  ]),
+                ] else if(report['manager_note']?.toString().isNotEmpty==true)
+                  Text('ملاحظة الإدارة: ${report['manager_note']}',style:const TextStyle(color:Colors.black54)),
+              ])),
+            );
+          })),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))],
+      );
+    }));
+  }
 
   Future<void> startChat(Map<String,dynamic> biker)async{
     try{
@@ -1110,6 +1230,15 @@ class _ManagerPageState extends State<ManagerPage>{
           ]),
         ),
         IconButton(onPressed: load, tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh)),
+        IconButton(
+          onPressed:showRoadReports,
+          tooltip:'بلاغات الطريق',
+          icon:Stack(clipBehavior:Clip.none,children:[
+            const Icon(Icons.report_problem_outlined),
+            if(roadReports.any((r)=>r['status']=='new'))
+              Positioned(right:-4,top:-4,child:Container(width:9,height:9,decoration:const BoxDecoration(color:Colors.red,shape:BoxShape.circle))),
+          ]),
+        ),
         PopupMenuButton<String>(
           tooltip: 'إجراءات الإدارة',
           onSelected: (value) {
