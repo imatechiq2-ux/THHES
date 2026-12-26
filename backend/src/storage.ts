@@ -105,7 +105,7 @@ async function canAccessPath(pool: Pool, user: Claims, path: string) {
     } else if (user.role !== "admin") return false;
     return assertRestaurantBiker(pool, restaurantId, bikerId);
   }
-\n  if (parts[0] === "messages") {
+  if (parts[0] === "messages") {
     const [, restaurantId, bikerId] = parts;
     if (user.role === "biker") {
       if (user.sub !== bikerId || user.restaurantId !== restaurantId) return false;
