@@ -6,6 +6,12 @@ on:
       - 'apps/manager_biker/**'
       - 'backend/**'
       - '.github/workflows/manager-biker-apk.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/manager_biker/**'
+      - 'backend/**'
+      - '.github/workflows/manager-biker-apk.yml'
   workflow_dispatch:
 
 permissions:
