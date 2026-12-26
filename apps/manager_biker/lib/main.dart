@@ -1513,7 +1513,7 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
     ]),
   );
 
-  Widget _buildMapTab()=>selectedTab==1?DriverNavigationPage(mapboxToken:mapboxAccessToken):const SizedBox.shrink();
+  Widget _buildMapTab()=>const TrackMapsPrototypePage();
 
   Widget _buildMessagesTab()=>const ChatInboxPage();
 
