@@ -1,6 +1,7 @@
 import type { Express, RequestHandler } from "express";
 import type { Pool } from "pg";
 import type { Server } from "socket.io";
+import { z } from "zod";
 
 type Claims = { sub: string; role: "customer" | "restaurant" | "biker" | "admin"; restaurantId?: string };
 type Notify = (userId: string, title: string, body: string, data?: Record<string, string>) => Promise<unknown>;
@@ -41,10 +42,10 @@ export function registerRoadReportRoutes(
   app.post("/v1/biker/road-reports", auth, async (req: any, res) => {
     const user = req.user as Claims;
     if (user.role !== "biker") return res.status(403).json({ error: "forbidden" });
-    const parsed = (await import("zod")).z.object({
-      type: (await import("zod")).z.enum(["traffic","accident","road_closed","checkpoint","obstacle","other"]),
-      description: (await import("zod")).z.string().max(1000).default(""),
-      latitude: (await import("zod")).z.number().min(-90).max(90),
+    const parsed = z.object({
+      type: z.enum(["traffic","accident","road_closed","checkpoint","obstacle","other"]),
+      description: z.string().max(1000).default(""),
+      latitude: z.number().min(-90).max(90),
       longitude: (await import("zod")).z.number().min(-180).max(180),
       imagePath: (await import("zod")).z.string().max(500).optional().nullable(),
     }).safeParse(req.body);
