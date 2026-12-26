@@ -186,7 +186,9 @@ export function registerStorageRoutes(app: Express, auth: RequestHandler, pool: 
         ? `bikers/${restaurantId}/${bikerId}/profile-${randomUUID()}.${extension}`
         : purpose === "employee_document"
           ? `employee-documents/${restaurantId}/${bikerId}/${parsed.data.documentType}-${randomUUID()}.${extension}`
-          : `messages/${restaurantId}/${bikerId}/${randomUUID()}.${extension}`;
+          : purpose === "biker_road_report"
+            ? `road-reports/${restaurantId}/${bikerId}/${randomUUID()}.${extension}`
+            : `messages/${restaurantId}/${bikerId}/${randomUUID()}.${extension}`;
       const { url, key } = storageConfig();
       const result = await storageRequest(storagePathUrl(url, "upload/sign", folder), key, {
         method: "POST",
