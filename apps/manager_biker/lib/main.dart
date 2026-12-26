@@ -1441,6 +1441,13 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
               style:FilledButton.styleFrom(backgroundColor:const Color(0xffe8751a),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(17))),
             ),
           ),
+          const SizedBox(height:12),
+          SizedBox(height:52,child:OutlinedButton.icon(
+            onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const DriverRoadReportPage())),
+            icon:const Icon(Icons.report_problem_outlined),
+            label:const Text('إبلاغ الإدارة عن مشكلة في الطريق',style:TextStyle(fontWeight:FontWeight.w900)),
+            style:OutlinedButton.styleFrom(foregroundColor:const Color(0xff8a3b12),side:const BorderSide(color:Color(0xffffc58a)),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16))),
+          )),
           const SizedBox(height:14),
           Container(
             padding:const EdgeInsets.all(16),
@@ -1599,4 +1606,103 @@ class _BikerPageState extends State<BikerPage> with WidgetsBindingObserver{
       ),
     );
   }
+}
+
+class DriverRoadReportPage extends StatefulWidget {
+  const DriverRoadReportPage({super.key});
+  @override State<DriverRoadReportPage> createState()=>_DriverRoadReportPageState();
+}
+class _DriverRoadReportPageState extends State<DriverRoadReportPage> {
+  final picker=ImagePicker();
+  final description=TextEditingController();
+  String type='traffic';
+  XFile? image;
+  Position? position;
+  bool locating=false,submitting=false;
+  String? error;
+  static const types=<String,String>{
+    'traffic':'ازدحام مروري','accident':'حادث','road_closed':'طريق مغلق',
+    'checkpoint':'سيطرة أو نقطة تفتيش','obstacle':'عائق على الطريق','other':'أخرى',
+  };
+  @override void initState(){super.initState();_locate();}
+  Future<void> _locate() async {
+    setState(()=>locating=true);
+    try {
+      if(!await Geolocator.isLocationServiceEnabled()) throw Exception('فعّل خدمة GPS أولاً.');
+      var permission=await Geolocator.checkPermission();
+      if(permission==LocationPermission.denied) permission=await Geolocator.requestPermission();
+      if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever) throw Exception('اسمح للتطبيق بالوصول إلى الموقع لإرفاق موقع البلاغ.');
+      final p=await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high,timeLimit:Duration(seconds:20)));
+      if(mounted)setState(()=>{position=p,error=null});
+    } catch(e) { if(mounted)setState(()=>error=e.toString()); }
+    finally { if(mounted)setState(()=>locating=false); }
+  }
+  Future<void> _pickImage() async {
+    try { final selected=await picker.pickImage(source:ImageSource.gallery,imageQuality:78,maxWidth:1440); if(selected!=null&&mounted)setState(()=>image=selected); }
+    catch(e) { if(mounted)setState(()=>error='تعذر اختيار الصورة: $e'); }
+  }
+  Future<String?> _uploadImage() async {
+    if(image==null)return null;
+    final bytes=await image!.readAsBytes();
+    if(bytes.length>8*1024*1024)throw Exception('حجم الصورة أكبر من 8 ميغابايت.');
+    final lower=image!.name.toLowerCase();
+    final mime=lower.endsWith('.png')?'image/png':lower.endsWith('.webp')?'image/webp':'image/jpeg';
+    final up=await api.request('POST','/v1/storage/upload-url',body:{'purpose':'biker_road_report','contentType':mime,'sizeBytes':bytes.length});
+    final response=await http.put(Uri.parse(up['uploadUrl'].toString()),headers:{'Content-Type':mime},body:bytes);
+    if(response.statusCode<200||response.statusCode>=300)throw Exception('فشل رفع صورة البلاغ (${response.statusCode}).');
+    return up['path'].toString();
+  }
+  Future<void> _submit() async {
+    if(position==null){await _locate();if(position==null)return;}
+    setState(()=>{submitting=true,error=null});
+    try {
+      final imagePath=await _uploadImage();
+      await api.request('POST','/v1/biker/road-reports',body:{
+        'type':type,'description':description.text.trim(),
+        'latitude':position!.latitude,'longitude':position!.longitude,'imagePath':imagePath,
+      });
+      if(!mounted)return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم إرسال البلاغ إلى إدارة مطعمك.')));
+      Navigator.pop(context,true);
+    } catch(e) { if(mounted)setState(()=>error=e.toString()); }
+    finally { if(mounted)setState(()=>submitting=false); }
+  }
+  @override void dispose(){description.dispose();super.dispose();}
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('بلاغ طريق جديد')),
+    body:ListView(padding:const EdgeInsets.all(16),children:[
+      Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:const Color(0xfffff1df),borderRadius:BorderRadius.circular(16)),child:const Row(children:[
+        Icon(Icons.info_outline,color:Color(0xffa84b12)),SizedBox(width:9),
+        Expanded(child:Text('سيصل البلاغ إلى إدارة مطعمك مع موقعك الحالي. أرسل البلاغ عند الحاجة وبشكل آمن.',style:TextStyle(color:Color(0xff70421f),fontWeight:FontWeight.w600))),
+      ])),
+      const SizedBox(height:18),
+      const Text('نوع البلاغ',style:TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
+      const SizedBox(height:8),
+      ...types.entries.map((entry)=>RadioListTile<String>(
+        value:entry.key,groupValue:type,title:Text(entry.value),
+        onChanged:submitting?null:(v)=>setState(()=>type=v??type),dense:true,contentPadding:EdgeInsets.zero,
+        activeColor:const Color(0xffd76a1c),
+      )),
+      const SizedBox(height:10),
+      TextField(controller:description,maxLines:4,maxLength:1000,decoration:const InputDecoration(labelText:'تفاصيل إضافية (اختياري)',hintText:'صف المشكلة أو اتجاه الطريق...',border:OutlineInputBorder())),
+      const SizedBox(height:12),
+      OutlinedButton.icon(onPressed:submitting?null:_pickImage,icon:const Icon(Icons.add_a_photo_outlined),label:Text(image==null?'إرفاق صورة (اختياري)':'تغيير الصورة: ${image!.name}')),
+      if(image!=null)Padding(padding:const EdgeInsets.only(top:8),child:ClipRRect(borderRadius:BorderRadius.circular(14),child:Image.file(File(image!.path),height:180,fit:BoxFit.cover))),
+      const SizedBox(height:16),
+      Card(child:ListTile(
+        leading:Icon(locating?Icons.gps_not_fixed:Icons.location_on,color:position==null?Colors.orange:Colors.green),
+        title:Text(locating?'جارٍ تحديد موقعك...':position==null?'لم يتم تحديد الموقع':'تم تحديد موقع البلاغ'),
+        subtitle:Text(position==null?'اضغط لتحديث الموقع':'${position!.latitude.toStringAsFixed(6)}, ${position!.longitude.toStringAsFixed(6)}'),
+        trailing:IconButton(onPressed:locating?null:_locate,icon:const Icon(Icons.refresh)),
+      )),
+      if(error!=null)Padding(padding:const EdgeInsets.only(top:10),child:Text(error!,style:const TextStyle(color:Colors.red,fontWeight:FontWeight.w700))),
+      const SizedBox(height:16),
+      SizedBox(height:52,child:FilledButton.icon(
+        onPressed:submitting||locating?null:_submit,
+        icon:submitting?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2,color:Colors.white)):const Icon(Icons.send_rounded),
+        label:Text(submitting?'جارٍ إرسال البلاغ...':'إرسال البلاغ'),
+        style:FilledButton.styleFrom(backgroundColor:const Color(0xff0b3529),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15))),
+      )),
+    ]),
+  );
 }
